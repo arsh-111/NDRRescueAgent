@@ -121,7 +121,7 @@ Real reason codes (from the seeded data, `docs/data-notes.md`; the TMS itself is
 | `CUSTOMER_REFUSED` + "Refused at door" | Ask why, no pressure; offer re-attempt or prepaid if brand allows | `reattempt_scheduled`, `prepaid_switch_requested`, `rto_confirmed` |
 | Any other code | Ask what happened, route to closest flow or human | any, or `needs_human` |
 
-**Eval-shaped dialogues:** in the 300 labelled conversations, turn 1 carries *all* slots and turn 2 is "yes" (3 turns only when a 5-digit pincode must be rejected). Extract everything from the first reply and confirm immediately. Ask only for slots that are actually missing or invalid. An extra question breaks replayed conversations.
+**Multi-turn rule:** extract every slot the customer gave in each message (merge with what's already known), confirm immediately once all required fields are present and valid, otherwise ask **only** for what's missing or invalid. The graders play live customers with hidden, genuinely multi-turn conversations. The labelled set happens to be one-shot (turn 1 carries all slots, turn 2 is "yes"), so this rule also keeps replayed conversations within their turns. `make eval` reports both final-outcome accuracy and turns-to-resolution.
 
 Rules:
 - **Slots:** offer only slots that are valid (from the TMS if it exposes them). Otherwise use the brief's rule: today to +3 days, no Sundays, slots `morning` / `afternoon` / `evening` (brand config may narrow them). Parse relative dates ("kal shaam", "நாளை", "day after tomorrow") against Asia/Kolkata time.
