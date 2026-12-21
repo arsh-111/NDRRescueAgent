@@ -69,6 +69,13 @@ async def test_pagination_resumes_from_checkpoint_and_respects_cap(fake):
     assert [p async for p, _ in c.iter_ndr_pages(start_page=2)] == [2]
 
 
+async def test_page_cap_warning_only_when_truncated(fake, caplog):
+    assert len([p async for p, _ in client_for(fake, KEY, page_cap=3).iter_ndr_pages()]) == 3
+    assert "page cap" not in caplog.text
+    assert len([p async for p, _ in client_for(fake, KEY, page_cap=2).iter_ndr_pages()]) == 2
+    assert "page cap" in caplog.text
+
+
 async def test_pagination_survives_faults(fake):
     fake.inject("500", times=2, on="read")
     fake.inject("429", retry_after=0.01, on="read")

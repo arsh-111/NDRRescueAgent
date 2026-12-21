@@ -43,7 +43,9 @@ app/
   tms/
     client.py             # TMSClient: auth, rate limit, retries, pagination, idempotent writes
     ratelimit.py          # async token bucket per api key
-    models.py             # Pydantic models mirroring the REAL TMS schema (see docs/tms-api.md)
+    schema.py             # THE ONLY place with TMS wire details (paths, headers, fields, pagination); UNVERIFIED tags
+    models.py             # domain models in our names (NdrEvent, ShipmentState, Action)
+    tenancy.py            # api key -> tenant fingerprint (the only form of a key we store/log)
     poller.py             # NDR ingestion (poll; webhook endpoint if the TMS supports it)
   agent/
     orchestrator.py       # conversation lifecycle, state machine, reminders, takeover

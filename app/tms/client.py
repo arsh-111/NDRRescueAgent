@@ -132,7 +132,8 @@ class TMSClient:
             body = await self.request("GET", schema.NDR_EVENTS_PATH, params=schema.page_params(page))
             yield page, [schema.parse_ndr_event(raw) for raw in schema.page_items(body)]
             page = schema.next_page(body, page)
-        log.warning("tms pagination hit page cap=%d tenant=%s", self.page_cap, self.fp)
+        if page is not None:
+            log.warning("tms pagination hit page cap=%d tenant=%s", self.page_cap, self.fp)
 
     # --- writes (single attempt; see outbox) ---
     async def write(self, action: Action, awb: str, payload: dict[str, Any], idempotency_key: str) -> None:
