@@ -24,11 +24,13 @@ log = logging.getLogger("app")
 async def reminders_forever() -> None:
     while True:
         try:
-            counts = await get_orchestrator().tick()
+            orch = get_orchestrator()
+            counts = await orch.tick()
+            await orch.outbox.process_pending()  # resume write-backs left open (restart, timeout)
             if any(counts.values()):
                 log.info("reminder tick %s", counts)
         except Exception:  # noqa: BLE001 (keep the scheduler alive)
-            log.exception("reminder tick crashed")
+            log.exception("scheduler tick crashed")
         await asyncio.sleep(get_settings().reminder_check_s)
 
 

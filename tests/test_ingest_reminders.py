@@ -78,3 +78,20 @@ async def test_no_reminder_when_customer_spoke_last_or_opted_out():
         s.add(Message(conversation_id=waiting_on_us, direction="in", sender="customer", text="..."))
         await s.commit()
     assert await orch.tick(utcnow() + timedelta(hours=3)) == {"reminded": 0, "handed_off": 0}
+
+
+async def test_eval_path_timeout_does_not_cancel_the_write(monkeypatch):
+    import asyncio
+
+    from app.config import get_settings
+    from app.tms.models import Action
+
+    key, fp = new_tenant([make_event("T1", phone="9555555555")])
+    orch = get_orchestrator()
+    cid, _ = await orch.start(fp, await client_for(fp).find_ndr("T1"))
+    await orch.handle(cid, "tomorrow evening")
+    monkeypatch.setattr(get_settings(), "writeback_wait_s", 0.0)
+    replies = await orch.handle(cid, "yes")
+    assert "team will confirm" in replies[0]  # answered without waiting for the TMS
+    await asyncio.gather(*orch._bg)
+    assert len(shared_fake().changes("T1", Action.RESCHEDULE)) == 1

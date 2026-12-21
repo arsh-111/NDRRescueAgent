@@ -65,6 +65,7 @@ class Orchestrator:
         self.outbox = outbox or Outbox(sessions, client_for)
         self.llm = llm
         self._locks: dict[str, asyncio.Lock] = {}
+        self._bg: set[asyncio.Task[str]] = set()  # write-backs that outlived the eval path's bounded wait
 
     # --- start ---------------------------------------------------------------------------------------
     async def start(self, tenant_fp: str, ndr: TmsNdr) -> tuple[str, list[str]]:
@@ -446,7 +447,7 @@ class Orchestrator:
             conv.tenant_fp, conv.awb, f"{st['ndr_id']}#r{st['revision']}", action, payload, conv.id
         )
         try:
-            status = await asyncio.wait_for(self.outbox.process(row.id), get_settings().writeback_wait_s)
+            status = await self._await_write(row.id)
         except TimeoutError:
             status = "pending"
         except Exception:  # noqa: BLE001: never lose the customer's reply over a write-back error
@@ -471,6 +472,14 @@ class Orchestrator:
         conv.status = "needs_human"
         append(s, type="handoff_requested", reason=f"writeback_{status}", **ctx)
         return [responder.render("write_pending", L)]
+
+    async def _await_write(self, row_id: int) -> str:
+        """Bounded wait for the write-back. On timeout the write keeps running (shielded), never cancelled
+        mid-flight; the reminder loop's process_pending() also resumes anything left open."""
+        task = asyncio.ensure_future(self.outbox.process(row_id))
+        self._bg.add(task)
+        task.add_done_callback(self._bg.discard)
+        return await asyncio.wait_for(asyncio.shield(task), get_settings().writeback_wait_s)
 
     # --- STOP ------------------------------------------------------------------------------------------
     async def _opt_out(self, s: AsyncSession, conv: Conversation, st: dict[str, Any]) -> list[str]:
@@ -504,7 +513,7 @@ class Orchestrator:
         for awb in awbs:  # the TMS opt-out is per shipment (UNVERIFIED); never a delivery outcome
             row = await self.outbox.enqueue(conv.tenant_fp, awb, "opt-out", Action.OPT_OUT, {}, conv.id)
             try:
-                await asyncio.wait_for(self.outbox.process(row.id), get_settings().writeback_wait_s)
+                await self._await_write(row.id)
             except Exception:  # noqa: BLE001: the local opt-out already blocks messaging
                 log.exception("opt-out write-back failed awb=%s", awb)
         return out

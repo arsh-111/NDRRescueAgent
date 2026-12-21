@@ -41,7 +41,31 @@ KEY=$(curl -s -X POST $URL/fake-tms/_debug/tenants -H 'content-type: application
 NDR_BASE_URL=https://<deploy-url> uv run python -m pytest -q tests/test_conversations.py
 ```
 
+## Live sandbox suite (real TMS)
+
+Put a sandbox key in `.env` (`TMS_API_KEY=`; create one with `POST /v1/sandbox/tenants {"name": "..."}`), then:
+
+```
+LIVE_TMS=1 uv run python -m pytest -m live tests/test_live_sandbox.py -v
+```
+
+20 cases (5 reason codes × 4 languages), about 6 TMS calls each, ~5 minutes: the shared per-key token bucket
+keeps it under 30 req/min. Each case creates a fresh NDR with `POST /v1/sandbox/ndr`, drives it through our eval
+hooks with the real key, then asserts the shipment state and timeline read back from the TMS.
+
+## Eval harness
+
+```
+uv run python -m eval.run_eval [--split dev|test]    # writes eval/report.md
+```
+
 ## Deploy (Render)
+
+`render.yaml` creates a free Postgres (`ndr-db`) and passes its `connectionString` as `DATABASE_URL`; the app
+rewrites `postgres://` to `postgresql+psycopg://`, and the container runs `alembic upgrade head` on start
+(verified locally against `postgres:16-alpine`). Set `TMS_API_KEY` (our tenant, for the poller/webhook) and
+`ANTHROPIC_API_KEY` in the dashboard; both are `sync: false`. Render sets `RENDER_EXTERNAL_URL`, which is used to
+register the TMS webhook at startup.
 1. Push to GitHub; CI (`.github/workflows/ci.yml`) runs ruff, mypy, pytest and a docker build + healthz smoke.
 2. Render: **New + → Blueprint →** pick the repo (`render.yaml`). Health check: `/healthz`.
 3. Free plan uses ephemeral SQLite (state resets on redeploy); attach Postgres for persistence.

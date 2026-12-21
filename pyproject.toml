@@ -34,6 +34,7 @@ no-binary-package = ["mypy"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = ["live: hits the real TMS sandbox; opt-in with LIVE_TMS=1"]
 
 [tool.ruff]
 line-length = 110
