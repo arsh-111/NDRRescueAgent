@@ -1,1 +1,28 @@
 @import "tailwindcss";
+
+@theme {
+  --color-paper: #eef1f4;
+  --color-ink: #1c2430;
+  --color-muted: #5b6676;
+  --color-line: #d5dbe2;
+  --color-marigold: #e8a317;
+  --color-marigold-soft: #fdf3dc;
+  --color-done: #2f7d5b;
+  --color-ops: #3b4fb8;
+  --color-ops-soft: #e7eafb;
+  --color-closed: #8a94a3;
+  --font-sans: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", "Nirmala UI", system-ui, sans-serif;
+}
+
+body {
+  @apply bg-paper text-ink font-sans antialiased;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ops);
+  outline-offset: 2px;
+}

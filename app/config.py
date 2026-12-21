@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     # phone: STOP silences every shipment to that number for the tenant (legal default).
     # shipment: only this NDR's conversation and AWB (sandbox NDRs all share one phone).
     opt_out_scope: Literal["phone", "shipment"] = "phone"
+    console_token: str = ""  # ops console bearer token; empty = console off (it shows PII)
 
     log_level: str = "INFO"
 

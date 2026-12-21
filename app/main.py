@@ -11,6 +11,8 @@ from fastapi.staticfiles import StaticFiles
 from app.agent.guards import install_log_masking
 from app.agent.orchestrator import get_orchestrator
 from app.config import get_settings
+from app.console import chat as console_chat
+from app.console import routes as console_routes
 from app.eval_hooks.routes import router as eval_router
 from app.tms import poller
 from app.tms.fake_routes import router as fake_tms_router
@@ -52,6 +54,8 @@ app = FastAPI(title="Dellivery NDR Rescue Agent", lifespan=lifespan)
 app.include_router(eval_router)
 app.include_router(fake_tms_router)
 app.include_router(poller.router)
+app.include_router(console_routes.router)
+app.include_router(console_chat.router)
 
 
 @app.get("/healthz")

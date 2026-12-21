@@ -239,42 +239,51 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=400)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--fresh", action="store_true", help="discard eval/synthetic.jsonl instead of resuming")
     args = ap.parse_args()
     url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
     model = os.environ.get("OLLAMA_MODEL", "gemma3:4b")
-    rng = random.Random(args.seed)
-    rows, dropped, t0 = [], 0, time.time()
-    with httpx.Client(base_url=url, timeout=300) as http:
-        for i, case in enumerate(draw_cases(args.n, rng), 1):
+    if args.fresh:
+        OUT.unlink(missing_ok=True)
+    done = {json.loads(line)["case"] for line in OUT.open(encoding="utf-8")} if OUT.exists() else set()
+    cases = draw_cases(args.n, random.Random(args.seed))
+    kept, dropped, t0 = len(done), 0, time.time()
+    with httpx.Client(base_url=url, timeout=300) as http, OUT.open("a", encoding="utf-8") as out:
+        for i, case in enumerate(cases, 1):
+            if i in done:
+                continue
+            rng = random.Random(f"{args.seed}:{i}")  # per case, so a resumed run draws the same facts
             f = facts_for(case, rng)
             turns: list[str] = []
             for _ in range(3):
                 try:
                     turns = generate(http, model, prompt_for(case, f))
                 except (httpx.HTTPError, ValueError, KeyError) as e:
-                    print(f"  ollama error: {e}", file=sys.stderr)
+                    print(f"  case {i}: ollama error: {e}", file=sys.stderr)
                     turns = []
                 if valid(case, f, turns):
                     break
             else:
                 dropped += 1
+                print(f"{i}/{args.n} dropped (3 invalid drafts)", flush=True)
                 continue
             gold = gold_for(case, f)
             if gold["action"] in ("reattempt", "address_update", "prepaid", "rto"):
                 turns.append(rng.choice(YES[case["lang"]]))  # the confirmation turn
             cid = f"SYN{i:04d}"
-            rows.append({"conversation_id": cid, "reason_code": case["reason"], "language": case["lang"],
-                         "city": f["city"], "brand": f["brand"], "customer_turns": turns, "gold": gold,
-                         "category": case["category"], "split": split_of(cid), "match": "loose",
-                         "generator": model})  # fmt: skip
-            if i % 20 == 0:
-                print(f"{i}/{args.n} kept={len(rows)} dropped={dropped} {time.time() - t0:.0f}s", flush=True)
-    OUT.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+            row = {"conversation_id": cid, "case": i, "reason_code": case["reason"], "language": case["lang"],
+                   "city": f["city"], "brand": f["brand"], "customer_turns": turns, "gold": gold,
+                   "category": case["category"], "split": split_of(cid), "match": "loose", "generator": model}  # fmt: skip
+            out.write(json.dumps(row, ensure_ascii=False) + "\n")
+            out.flush()
+            kept += 1
+            print(f"{i}/{args.n} kept={kept} dropped={dropped} {time.time() - t0:.0f}s", flush=True)
+    rows = [json.loads(line) for line in OUT.open(encoding="utf-8")]
     test = "".join(
         json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows if r["split"] == "test"
     )
     LOCK.write_text(hashlib.sha256(test.encode()).hexdigest() + "\n", encoding="utf-8")
-    print(f"wrote {len(rows)} rows ({dropped} dropped) to {OUT}; test split locked in {LOCK.name}")
+    print(f"{len(rows)} rows in {OUT} ({dropped} dropped this run); test split locked in {LOCK.name}")
     return 0
 
 

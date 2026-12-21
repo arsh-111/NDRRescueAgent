@@ -56,8 +56,16 @@ hooks with the real key, then asserts the shipment state and timeline read back 
 ## Eval harness
 
 ```
-uv run python -m eval.run_eval [--split dev|test]    # writes eval/report.md
+uv run python -m eval.run_eval [--only labelled|synthetic-dev|synthetic-test]   # writes eval/report.md
+uv run python scripts/gen_synthetic.py [--n 400]   # local Ollama; resumable; --fresh to restart
 ```
+
+## Ops console and customer chat
+
+- **Console:** `/console`. Set `CONSOLE_TOKEN` (a long random value) on the server; without it the console API returns 404, because it shows customer messages. Paste the token at the prompt, or open `/console#token=<token>` (the fragment never reaches the server and is removed from the address bar). The token is sent only as an `Authorization` header, including on the live stream, so it never appears in access logs.
+- **What ops can do:** filter the live list (status, NDR reason, language, brand, needs a person), read a conversation next to the shipment timeline, **Take over** (the agent goes silent at once), reply (replying takes over; the promise guard still applies, and nothing can be sent after STOP), **Hand back to agent**. Metrics follow `docs/discovery.md`.
+- **Customer chat:** `/chat/<conversation_id>`. The id is the customer's link. Agent replies, ops replies and the reminder all arrive on the same stream.
+- **Local demo:** `CONSOLE_TOKEN=dev-console FAKE_TMS_ENABLED=true EVAL_HOOKS_ENABLED=true uv run uvicorn app.main:app`, build the web app (`cd web && npm run build`), then start a few conversations with a `sk_fake_` key through the eval hooks.
 
 ## Deploy (Render)
 

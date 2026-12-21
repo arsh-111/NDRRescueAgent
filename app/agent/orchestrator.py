@@ -71,10 +71,12 @@ class Orchestrator:
     async def start(self, tenant_fp: str, ndr: TmsNdr) -> tuple[str, list[str]]:
         phash = phone_hash(tenant_fp, ndr.customer.phone)
         async with self.sessions() as s:
-            await self._upsert(s, tenant_fp, ndr, phash)
+            ndr_row = await self._upsert(s, tenant_fp, ndr, phash)
             lang = ndr.customer.preferred_language if ndr.customer.preferred_language in LANGS else "en"
             flow = flows.flow_for(ndr)
-            conv = Conversation(id=str(uuid.uuid4()), tenant_fp=tenant_fp, awb=ndr.awb, language=lang)
+            conv = Conversation(
+                id=str(uuid.uuid4()), tenant_fp=tenant_fp, awb=ndr.awb, language=lang, ndr_event_id=ndr_row.id
+            )
             conv.state = {
                 "flow": flow,
                 "stage": "collect",
@@ -126,7 +128,7 @@ class Orchestrator:
             await s.commit()
             return conv.id, out
 
-    async def _upsert(self, s: AsyncSession, tenant_fp: str, ndr: TmsNdr, phash: str) -> None:
+    async def _upsert(self, s: AsyncSession, tenant_fp: str, ndr: TmsNdr, phash: str) -> NdrEvent:
         shp = await s.scalar(select(Shipment).where(Shipment.tenant_fp == tenant_fp, Shipment.awb == ndr.awb))
         if shp is None:
             shp = Shipment(tenant_fp=tenant_fp, awb=ndr.awb)
@@ -135,20 +137,22 @@ class Orchestrator:
         shp.payment_mode, shp.cod_amount, shp.phone_hash = ndr.payment_mode, ndr.cod_amount, phash
         shp.raw = ndr.model_dump(mode="json")
         q = select(NdrEvent).where(NdrEvent.tenant_fp == tenant_fp, NdrEvent.ndr_id == ndr.ndr_id)
-        if await s.scalar(q) is None:
-            s.add(
-                NdrEvent(
-                    tenant_fp=tenant_fp,
-                    ndr_id=ndr.ndr_id,
-                    awb=ndr.awb,
-                    reason_code=ndr.reason_code,
-                    courier_remark=ndr.courier_remark,
-                    attempt_no=ndr.attempt_no,
-                    attempted_at=ndr.attempted_at,
-                    raw=ndr.model_dump(mode="json"),
-                )
+        row = await s.scalar(q)
+        if row is None:
+            row = NdrEvent(
+                tenant_fp=tenant_fp,
+                ndr_id=ndr.ndr_id,
+                awb=ndr.awb,
+                reason_code=ndr.reason_code,
+                courier_remark=ndr.courier_remark,
+                attempt_no=ndr.attempt_no,
+                attempted_at=ndr.attempted_at,
+                raw=ndr.model_dump(mode="json"),
             )
+            s.add(row)
+            await s.flush()  # assigns row.id for the conversation link
             append(s, type="ndr_received", tenant_fp=tenant_fp, awb=ndr.awb, reason_code=ndr.reason_code)
+        return row
 
     async def ingest(self, tenant_fp: str, ndr: TmsNdr) -> str | None:
         """Poller / webhook entry: one conversation per NDR episode, deduped on ndr_id across both sources."""
@@ -510,8 +514,10 @@ class Orchestrator:
         if get_settings().opt_out_scope == "shipment":
             awbs = [conv.awb]
         else:
-            q = select(Shipment.awb).where(Shipment.tenant_fp == conv.tenant_fp, Shipment.phone_hash == phash)
-            awbs = list(await s.scalars(q))
+            same_phone = select(Shipment.awb).where(
+                Shipment.tenant_fp == conv.tenant_fp, Shipment.phone_hash == phash
+            )
+            awbs = list(await s.scalars(same_phone))
         others = await s.scalars(
             select(Conversation).where(
                 Conversation.tenant_fp == conv.tenant_fp,
@@ -532,6 +538,41 @@ class Orchestrator:
             except Exception:  # noqa: BLE001 -- the local opt-out already blocks messaging
                 log.exception("opt-out write-back failed awb=%s", awb)
         return out
+
+    # --- ops desk --------------------------------------------------------------------------------------
+    async def set_takeover(self, conversation_id: str, on: bool, actor: str = "ops") -> Conversation:
+        """Takeover silences the agent at once (handle() checks the flag under the same lock)."""
+        async with self._locks.setdefault(conversation_id, asyncio.Lock()), self.sessions() as s:
+            conv = await s.get(Conversation, conversation_id)
+            if conv is None:
+                raise KeyError(conversation_id)
+            if conv.taken_over != on:
+                conv.taken_over = on
+                append(s, type="takeover_started" if on else "takeover_ended", actor=actor, **self._ctx(conv))
+                await s.commit()
+            return conv
+
+    async def send_ops(self, conversation_id: str, text: str, actor: str = "ops") -> str:
+        """An ops message goes out on the customer channel. Implies takeover. Raises PermissionError after
+        STOP (never message an opted-out customer) and ValueError when the promise guard blocks it."""
+        async with self._locks.setdefault(conversation_id, asyncio.Lock()), self.sessions() as s:
+            conv = await s.get(Conversation, conversation_id)
+            if conv is None:
+                raise KeyError(conversation_id)
+            if conv.status == "closed_opt_out":
+                raise PermissionError("customer opted out")
+            _, blocked = guards.check_outgoing(text, conv.language or "en")
+            if blocked:
+                append(s, type="promise_blocked", actor=actor, **self._ctx(conv))
+                await s.commit()
+                raise ValueError("promise_blocked")
+            if not conv.taken_over:
+                conv.taken_over = True
+                append(s, type="takeover_started", actor=actor, **self._ctx(conv))
+            s.add(Message(conversation_id=conv.id, direction="out", sender="ops", text=text))
+            append(s, type="message_out", sender="ops", chars=len(text), **self._ctx(conv))
+            await s.commit()
+            return text
 
     # --- helpers ---------------------------------------------------------------------------------------
     def _send(self, s: AsyncSession, conv: Conversation, texts: list[str]) -> list[str]:
