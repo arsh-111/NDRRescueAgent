@@ -4,6 +4,8 @@
 > `d1koyi9gmfyw6w.cloudfront.net` returns NXDOMAIN (SOA only, no A/AAAA/CNAME) from the local resolver, 8.8.8.8, 1.1.1.1 and an independent web fetcher. Re-checked before every Phase 2 commit; still down.
 > The client is built against the **assumed contract** below. Every wire detail lives in [`app/tms/schema.py`](../app/tms/schema.py), so reconciling is a one-file change, plus the body shapes copied in `tests/fake_tms.py`.
 
+FakeTMS (`app/tms/fake.py`) implements exactly this contract; with `FAKE_TMS_ENABLED=true` it is also served at `/fake-tms` and `sk_fake_` keys are routed to it.
+
 Legend: **call** = stated in the kick-off call / pack README (exact spelling unknown) · **data** = matches `data/ndr_events.jsonl` · **guess** = our invention.
 
 ## Assumed contract (all UNVERIFIED)
@@ -32,6 +34,8 @@ Legend: **call** = stated in the kick-off call / pack README (exact spelling unk
 | 20 | Webhook | exists, drops events; not used (polling is primary) | call |
 | 21 | Slot availability endpoint | assumed **absent**; slots computed locally (today..+3, no Sundays) | guess |
 | 22 | Write method | `POST` for all writes | guess |
+| 23 | NDR lookup by AWB | `GET /v1/ndr-events?awb=<awb>`; client falls back to a capped scan of the feed if the filter is ignored | guess |
+| 24 | Second reschedule | a later `reattempt` write **replaces** the earlier one (no second booking) | guess: matters for change-of-mind |
 
 ## Probe checklist (when the host is back)
 

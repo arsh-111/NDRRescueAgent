@@ -31,7 +31,7 @@ Pipeline: `TMS NDR events (poll/webhook) → orchestrator → customer chat chan
 - **LLM:** provider-agnostic interface in `app/llm/` (`LLMClient.complete_json(schema, messages)`), with one adapter selected by `LLM_PROVIDER` env. Use a small, cheap model for NLU and replies; count tokens and ₹ cost for every call (needed for G1). Structured outputs via JSON schema / Pydantic validation, with one repair retry, then deterministic fallback.
 - **Frontend:** React + Vite + TypeScript + Tailwind in `web/`. Two surfaces: `/chat/:conversationId` (WhatsApp-style customer chat) and `/console` (ops console). Live updates via Server-Sent Events from the backend.
 - **Deploy:** one Dockerfile (multi-stage: build web, serve static from FastAPI). Target Render/Railway/Fly. `/healthz` endpoint.
-- **Tests:** pytest + pytest-asyncio + respx (HTTP mocking). A `FakeTMS` in-process server for chaos tests.
+- **Tests:** pytest + pytest-asyncio + respx (HTTP mocking). `app/tms/fake.py` FakeTMS for chaos tests; with `FAKE_TMS_ENABLED=true` it is served at `/fake-tms` and `sk_fake_` keys route to it, so `tests/test_conversations.py` runs locally or against a deployment (`NDR_BASE_URL`).
 - **Tooling:** `ruff` + `ruff format`, `mypy` on `app/` (lenient), `Makefile` with `make dev`, `make test`, `make eval`, `make lint`.
 
 ## 4. Repository layout
@@ -141,7 +141,7 @@ Rules:
 - **PII vault:** before any LLM call, replace PII with reversible placeholders: customer name, phone numbers (10-digit and +91), emails, original address lines, house/flat numbers → `<NAME_1>`, `<PHONE_1>`, `<ADDR_1>`, `<NUM_3>`. Pincodes and city names may stay (needed for validation and not personal alone). Rehydrate only in our own code, after the LLM returns. Unit-test the masker in all four languages.
 - **Logs:** a logging filter applies the same masking. The AWB is fine to log. API keys are logged only as hashes.
 - **Promise guard:** every outgoing message passes `guards.check_outgoing()`: multilingual keyword and pattern list (refund, discount, cashback, coupon, free, compensation, वापस पैसे, छूट, रिफंड, பணம் திரும்ப, தள்ளுபடி …) + an LLM-free fallback template. If a customer asks for a refund/discount, say this chat can't arrange that and offer the brand's support channel (from brand config).
-- Opt-out is respected across conversations for that phone/tenant.
+- Opt-out is respected across conversations for that phone/tenant: stored as `opt_outs(tenant_fp, sha256(tenant|phone))`, closes every open conversation for that number, blocks new ones, and calls the TMS opt-out per shipment.
 
 ## 9. Timeline and ops console (M4, M5)
 
