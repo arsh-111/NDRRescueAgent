@@ -1,8 +1,11 @@
 """Understanding one customer message -> structured NLU JSON.
 
-Rules always run (deterministic, no API key needed, and the source of truth for safety flags).
-If an LLM is configured, it runs on the PII-masked message; its slot values overlay the rules',
-then placeholders are rehydrated in our code. Any LLM failure falls back to rules silently.
+Rules always run first (deterministic, no API key needed, and the source of truth for safety flags).
+The LLM chain is called ONLY when the rules are unsure (understood nothing) or caught some details but
+required slots are still missing (needs_llm). It sees the PII-masked message only; its slot values
+overlay the rules', then placeholders are rehydrated in our code. Any LLM failure keeps the rules answer.
+Nlu.source records what happened: "rules", "rules:llm_wanted" (wanted, none configured or all failed),
+or "llm:<provider>".
 """
 
 import logging
@@ -249,6 +252,20 @@ Messages may be English, Hinglish (Roman Hindi), Hindi (Devanagari) or Tamil. Pl
 - line1 (house/flat number + street/building), landmark, pincode (digits only as written): only if given."""
 
 
+SURE = ("abuse", "decline", "wants_human", "prepaid", "promise_ask")  # rules decide these on their own
+
+
+def needs_llm(base: Nlu, text: str, missing: list[str]) -> bool:
+    """Low confidence (nothing understood, or only the "?" guess), or partial details with slots missing."""
+    if any(getattr(base, f) for f in SURE):
+        return False
+    understood = base.has_slots() or base.affirm or base.deny or bool(OFF_TOPIC.search(text))
+    if not understood:
+        return True
+    still_missing = [f for f in missing if not getattr(base, f, None)]
+    return base.has_slots() and bool(still_missing) and len(text.split()) >= 3
+
+
 async def understand(
     text: str,
     llm: LLMClient | None,
@@ -256,14 +273,19 @@ async def understand(
     expect_address: bool,
     context: str = "",
     known_name: str | None = None,
+    known_address: str | None = None,
+    missing: list[str] | None = None,
     now: datetime | None = None,
 ) -> tuple[Nlu, Usage | None]:
     now = now or now_ist()
     base = rules_nlu(text, expect_address=expect_address, now=now)
+    if not needs_llm(base, text, missing or []):
+        return base, None
+    base.source = "rules:llm_wanted"
     if llm is None:
         return base, None
     vault = guards.PiiVault()
-    masked = vault.mask(text, name=known_name)
+    masked = vault.mask(text, name=known_name, address=known_address)
     try:
         out, usage = await llm.complete_json(
             LlmNlu, SYSTEM, [{"role": "user", "content": f"{context}\nCustomer message: {masked}"}]
@@ -272,7 +294,7 @@ async def understand(
         log.warning("llm nlu failed, using rules: %s", e)
         return base, None
     merged = base.model_copy()
-    merged.source = "llm+rules"
+    merged.source = f"llm:{usage.provider}"
     merged.affirm, merged.deny, merged.decline = out.affirm, out.deny, out.decline
     merged.off_topic = out.off_topic and not base.has_slots()
     # Safety flags: either detector is enough.

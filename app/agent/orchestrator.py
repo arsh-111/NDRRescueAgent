@@ -85,6 +85,8 @@ class Orchestrator:
                 "item": ndr.items[0].name if ndr.items else "",
                 "city": ndr.address.city,
                 "name": ndr.customer.name.split()[0] if ndr.customer.name else "",
+                "full_name": ndr.customer.name,  # PII: only used to mask LLM input
+                "orig_line1": ndr.address.line1,
                 "phone_hash": phash,
                 "slots": {},
                 "revision": 0,
@@ -223,17 +225,21 @@ class Orchestrator:
                 self.llm,
                 expect_address=st["flow"] == flows.ADDRESS,
                 context=f"Flow: {st['flow']}. Stage: {st['stage']}.",
-                known_name=st.get("name"),
+                known_name=st.get("full_name") or st.get("name"),
+                known_address=st.get("orig_line1"),
+                missing=self._missing(st),
             )
             msg.nlu = nlu.model_dump()
             if usage:
                 append(
                     s,
                     type="llm_call",
+                    provider=usage.provider,
                     model=usage.model,
                     input_tokens=usage.input_tokens,
                     output_tokens=usage.output_tokens,
                     cost_inr=usage.cost_inr,
+                    paid_equiv_inr=usage.paid_equiv_inr,
                     **ctx,
                 )
             replies = await self._step(s, conv, st, nlu)
@@ -311,6 +317,15 @@ class Orchestrator:
         if flows.collects_date(st["flow"]):
             return bool(nlu.date or nlu.slot or (nlu.prepaid and self._prepaid_ok(st)))
         return bool(nlu.line1 or nlu.landmark or nlu.pincode)
+
+    @staticmethod
+    def _missing(st: dict[str, Any]) -> list[str]:
+        """Required slots still unknown (none while confirming: a yes/no is enough)."""
+        if st["stage"] != "collect":
+            return []
+        sl = st["slots"]
+        fields = ("date", "slot") if flows.collects_date(st["flow"]) else ("line1", "landmark", "pincode")
+        return [f for f in fields if not sl.get(f)]
 
     @staticmethod
     def _prepaid_ok(st: dict[str, Any]) -> bool:

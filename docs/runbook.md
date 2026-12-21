@@ -18,7 +18,7 @@ See `.env.example`. Key ones:
 | `EVAL_HOOKS_ENABLED` | false | `/api/eval/*` return 404 unless true |
 | `TMS_BASE_URL` | sandbox URL | real TMS; eval requests use the `tms_api_key` from their body |
 | `FAKE_TMS_ENABLED` | false | serve FakeTMS at `/fake-tms`; keys starting `sk_fake_` go to it |
-| `LLM_PROVIDER` / `ANTHROPIC_API_KEY` / `LLM_MODEL` | none / – / claude-haiku-5-5 | optional LLM NLU overlay |
+| `LLM_CHAIN` + `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `GEMINI_API_KEY` | empty (rules only) | free-tier LLM chain, called only when the rules are unsure |
 | `WRITEBACK_WAIT_S` | 20 | max wait for a TMS write before the eval message endpoint replies |
 | `DATABASE_URL` | SQLite file | `postgresql+asyncpg://…` in production |
 

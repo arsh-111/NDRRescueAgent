@@ -6,7 +6,7 @@ _db_dir = tempfile.mkdtemp(prefix="ndr-test-")
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_db_dir}/test.db"
 os.environ["EVAL_HOOKS_ENABLED"] = "true"
 os.environ["FAKE_TMS_ENABLED"] = "true"
-os.environ["LLM_PROVIDER"] = "none"
+os.environ["LLM_CHAIN"] = ""
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402

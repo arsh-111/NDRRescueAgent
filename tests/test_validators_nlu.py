@@ -91,7 +91,7 @@ class FakeLLM:
         self.prompts.append(messages[0]["content"])
         if self.fail:
             raise LLMError("boom")
-        return schema.model_validate(self.result), Usage("claude-haiku-5-5", 1000, 200)
+        return schema.model_validate(self.result), Usage("groq", "openai/gpt-oss-20b", 1000, 200, 0.17, 0.36)
 
 
 BASE = dict(
@@ -112,25 +112,42 @@ BASE = dict(
 
 
 async def test_llm_sees_only_masked_text_and_values_are_rehydrated():
-    llm = FakeLLM({**BASE, "line1": "<NUM_1>, Shanti Apartments", "landmark": "SBI ATM", "pincode": "560038"})
-    text = "Kavya here, call 9876543210. Flat 302, Shanti Apartments, near SBI ATM, 560038"
-    n, usage = await understand(text, llm, expect_address=True, known_name="Kavya", now=MON_10AM)
+    llm = FakeLLM({**BASE, "line1": "<NUM_1>, Shanti Apartments", "landmark": "SBI ATM"})
+    text = "Kavya here, call 9876543210. Flat 302, Shanti Apartments, near SBI ATM"  # pincode missing
+    n, usage = await understand(
+        text, llm, expect_address=True, known_name="Kavya Sharma", missing=["pincode"], now=MON_10AM
+    )
     prompt = llm.prompts[0]
     assert "9876543210" not in prompt and "Flat 302" not in prompt and "Kavya" not in prompt
-    assert n.line1 == "Flat 302, Shanti Apartments" and n.source == "llm+rules"
-    assert usage and usage.cost_inr == pytest.approx((1000 * 0.10 + 200 * 0.50) / 1e6 * 88.0)
+    assert n.line1 == "Flat 302, Shanti Apartments" and n.source == "llm:groq"
+    assert usage and usage.cost_inr == 0.0  # free tier
+    assert usage.paid_equiv_inr == pytest.approx((1000 * 0.17 + 200 * 0.36) / 1e6 * 88.0, abs=1e-5)
+
+
+async def test_confident_rules_never_call_the_llm():
+    llm = FakeLLM(BASE)
+    for text, missing in [("parso subah", ["date", "slot"]), ("yes", []), ("haan theek hai", []),
+                          ("Flat 302, Shanti Apartments, near SBI ATM, 560038", ["line1", "landmark", "pincode"]),
+                          ("you idiots", []), ("I want a discount", [])]:  # fmt: skip
+        n, usage = await understand(text, llm, expect_address=True, missing=missing, now=MON_10AM)
+        assert usage is None and n.source == "rules", text
+    assert llm.prompts == []
 
 
 async def test_llm_day_offset_resolved_by_our_clock():
     n, _ = await understand(
-        "kal", FakeLLM({**BASE, "day_offset": 1, "slot": "evening"}), expect_address=False, now=MON_10AM
+        "kal aana jab ghar pe hoon",
+        FakeLLM({**BASE, "day_offset": 1, "slot": "evening"}),
+        expect_address=False,
+        missing=["date", "slot"],
+        now=MON_10AM,
     )
     assert (n.date, n.slot) == ("2026-12-22", "evening")
 
 
 async def test_llm_failure_falls_back_to_rules():
-    n, usage = await understand("parso subah", FakeLLM(fail=True), expect_address=False, now=MON_10AM)
-    assert (n.date, n.slot, n.source, usage) == ("2026-12-23", "morning", "rules", None)
+    n, usage = await understand("jab aap chahein tab", FakeLLM(fail=True), expect_address=False, now=MON_10AM)
+    assert (n.date, n.slot, n.source, usage) == (None, None, "rules:llm_wanted", None)
 
 
 async def test_safety_flags_survive_an_llm_that_misses_them():

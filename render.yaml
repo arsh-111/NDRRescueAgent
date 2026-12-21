@@ -26,7 +26,11 @@ services:
         value: "false"
       - key: REMINDER_AFTER_MINUTES
         value: "30"
-      - key: LLM_PROVIDER              # "anthropic" + ANTHROPIC_API_KEY to enable the LLM NLU overlay
-        value: none
-      - key: ANTHROPIC_API_KEY
+      - key: LLM_CHAIN                 # free tiers, in order; empty = rules only
+        value: groq,openrouter,gemini
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
         sync: false

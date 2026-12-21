@@ -24,10 +24,17 @@ class Settings(BaseSettings):
     # In-process FakeTMS at /fake-tms; API keys starting with "sk_fake_" are routed to it (tests, demos).
     fake_tms_enabled: bool = False
 
-    # LLM (optional): "none" = rule-based NLU only.
-    llm_provider: str = "none"
-    anthropic_api_key: str = ""
-    llm_model: str = "claude-haiku-5-5"
+    # LLM (optional, zero cost): ordered free-tier chain, e.g. "groq,openrouter,gemini"; empty = rules only.
+    # Overrides: LLM_MODELS="groq=openai/gpt-oss-20b", LLM_LIMITS="groq=10/100" (rpm/rpd),
+    # LLM_PRICES="groq=0.17/0.36" (published USD per 1M in/out, for the paid-equivalent cost only).
+    llm_chain: str = ""
+    groq_api_key: str = ""
+    openrouter_api_key: str = ""
+    gemini_api_key: str = ""
+    llm_models: str = ""
+    llm_limits: str = ""
+    llm_prices: str = ""
+    llm_timeout_s: float = 3.0
     usd_inr: float = 88.0
 
     # Eval path waits at most this long for a write-back before replying.

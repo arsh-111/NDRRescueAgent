@@ -1,6 +1,6 @@
 """Replay the labelled conversations through the real orchestrator + FakeTMS and score the final outcome.
 
-    uv run python -m eval.run_eval            # rules NLU (or the LLM overlay if LLM_PROVIDER=anthropic)
+    uv run python -m eval.run_eval            # rules NLU, plus the free-tier LLM chain if LLM_CHAIN is set
     uv run python -m eval.run_eval --split test
 
 Outcome is read from what actually happened: TMS writes, conversation status and timeline, never from reply
