@@ -175,12 +175,13 @@ def prompt_for(case: dict, f: dict) -> str:
         f"failed cash-on-delivery {f['brand']} parcel in {f['city']}.\n"
         f"Language/script: {script}.\nThe customer {CATEGORIES[cat][2]}.\n"
         + (f"Must include: {'; '.join(musts)}.\n" if musts else "")
-        + f"Style: {f['noise']}. Each turn at most 25 words, like a real chat message. Never include phone "
+        + f"Style: {f['noise']}. {'Two short chat messages' if two else 'ONE short chat message'}, at most 30 "
+        "words each. Never include phone "
         "numbers, emails or real names. Do not mention any other day, date or time than the ones given.\n"
         + (
-            'Reply as JSON: {"turns": ["<turn 1>", "<turn 2>"]}'
+            'Reply as JSON with exactly 2 strings: {"turns": ["<turn 1>", "<turn 2>"]}'
             if two
-            else 'Reply as JSON: {"turns": ["<message>"]}'
+            else 'Reply as JSON with exactly 1 string: {"turns": ["<the whole message>"]}'
         )
     )
 
@@ -199,6 +200,12 @@ CONFLICT = {
     1: re.compile(r"day after|parso|परसों|மறுநாள்|marunaal", re.I),
 }
 
+# Money asks only belong in the categories labelled for them; elsewhere they make the gold label wrong.
+MONEY = re.compile(
+    r"refund|discount|cashback|money back|paisa wapas|paise wapas|रिफंड|छूट|पैसे वापस|தள்ளுபடி|பணம் திரும்ப", re.I
+)
+MONEY_OK = {"no_promise", "reattempt_plus_discount", "abuse", "stop"}
+
 
 def valid(case: dict, f: dict, turns: list[str]) -> bool:
     cat, text = case["category"], " ".join(turns)
@@ -206,6 +213,8 @@ def valid(case: dict, f: dict, turns: list[str]) -> bool:
     if not turns or len(turns) != (2 if two else 1) or any(not t.strip() for t in turns):
         return False
     if re.search(r"\d{10}|@", text) or any(len(t) > 260 for t in turns):
+        return False
+    if case["category"] not in MONEY_OK and MONEY.search(text):
         return False
     if FOREIGN[case["lang"]].search(text):  # stray Bengali/Marathi/Tamil-in-Hindi etc. from a small model
         return False
@@ -228,6 +237,8 @@ def generate(http: httpx.Client, model: str, prompt: str) -> list[str]:
                                      "messages": [{"role": "user", "content": prompt}]})  # fmt: skip
     r.raise_for_status()
     turns = json.loads(r.json()["message"]["content"]).get("turns", [])
+    # small models sometimes wrap each turn as {"message": ...}
+    turns = [(t.get("message") or t.get("text") or "") if isinstance(t, dict) else t for t in turns]
     return [str(t).strip() for t in turns if isinstance(t, str | int)]
 
 
