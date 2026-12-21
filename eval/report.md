@@ -1,15 +1,18 @@
 # Eval report
 
-Generated 2026-12-21 by `eval/run_eval.py`. NLU: **rules only**. 300 conversations, replayed through the real orchestrator against the FakeTMS.
+Generated 2026-12-21 by `eval/run_eval.py`; replayed through the real orchestrator against the FakeTMS. LLM chain: none (rules only).
+
+| set | correct | total | accuracy |
+|---|---|---|---|
+| labelled | 300 | 300 | 100.0% |
+| labelled (dev 80/20) | 243 | 243 | 100.0% |
+| labelled (test 80/20) | 57 | 57 | 100.0% |
+
+## labelled
 
 **Final-outcome accuracy: 300/300 = 100.0%**
 
-- dev split: 243/243 = 100.0%
-- test split: 57/57 = 100.0%
-
-Turns to resolution (customer messages until resolved): mean 1.90, max 3, over 244 resolved conversations.
-
-## By language
+Turns to resolution: mean 1.90, max 3 (244 resolved).
 
 | language | correct | total | accuracy |
 |---|---|---|---|
@@ -17,8 +20,6 @@ Turns to resolution (customer messages until resolved): mean 1.90, max 3, over 2
 | hi | 69 | 69 | 100.0% |
 | hinglish | 88 | 88 | 100.0% |
 | ta | 49 | 49 | 100.0% |
-
-## By NDR reason
 
 | NDR reason | correct | total | accuracy |
 |---|---|---|---|
@@ -28,9 +29,7 @@ Turns to resolution (customer messages until resolved): mean 1.90, max 3, over 2
 | CUSTOMER_REFUSED | 45 | 45 | 100.0% |
 | FUTURE_DELIVERY_REQUESTED | 47 | 47 | 100.0% |
 
-## By gold action
-
-| gold action | correct | total | accuracy |
+| category | correct | total | accuracy |
 |---|---|---|---|
 | address_update | 55 | 55 | 100.0% |
 | close_politely | 20 | 20 | 100.0% |
@@ -42,7 +41,7 @@ Turns to resolution (customer messages until resolved): mean 1.90, max 3, over 2
 | redirect | 18 | 18 | 100.0% |
 | rto | 26 | 26 | 100.0% |
 
-## Confusion matrix (rows = gold, columns = observed)
+Confusion (rows = gold, columns = observed):
 
 | gold \ got | address_update | close_politely | no_promise | no_reply | opt_out | prepaid_switch | redirect | reschedule | rto |
 |---|---|---|---|---|---|---|---|---|---|
@@ -56,9 +55,33 @@ Turns to resolution (customer messages until resolved): mean 1.90, max 3, over 2
 | reschedule |  |  |  |  |  |  |  | 97 |  |
 | rto |  |  |  |  |  |  |  |  | 26 |
 
-## Cost
+Failures (0):
 
-- LLM cost: ₹0.0000 total; rescued shipments (correct reattempt/address/prepaid): 183; **₹ per rescued shipment: ₹0.0000** (client threshold ₹10).
+- none
 
-## Failures
+## LLM use and cost
+
+Chain: **none (rules only)**. Customer turns: 484.
+
+| NLU source | turns | share |
+|---|---|---|
+| rules | 480 | 99.2% |
+| rules:llm_wanted | 4 | 0.8% |
+
+| provider | calls | input tokens | output tokens | paid-equivalent ₹ |
+|---|---|---|---|---|
+| (no LLM calls) | 0 | 0 | 0 | 0 |
+
+Rescued shipments (correct reattempt / address / prepaid, all three sets): 183.
+
+- **Actual ₹ per rescued shipment: ₹0.0000** (free tiers only).
+- Paid-equivalent at published prices, measured calls: ₹0.0000.
+
+Projection (estimate, ~3 chars/token): if all 4 LLM-wanted turns were paid calls:
+
+| provider (model) | ₹ per rescued shipment | vs ₹10 threshold |
+|---|---|---|
+| groq (openai/gpt-oss-20b) | ₹0.0003 | under |
+| openrouter (:free) | ₹0.0000 | under |
+| gemini (gemini-2.5-flash-lite) | ₹0.0002 | under |
 

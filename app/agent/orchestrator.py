@@ -96,7 +96,7 @@ class Orchestrator:
             ctx = self._ctx(conv)
             append(s, type="conversation_started", flow=flow, reason_code=ndr.reason_code, **ctx)
 
-            if await s.scalar(
+            if get_settings().opt_out_scope == "phone" and await s.scalar(
                 select(OptOut.id).where(OptOut.tenant_fp == tenant_fp, OptOut.phone_hash == phash)
             ):
                 conv.status = "closed_opt_out"
@@ -465,7 +465,7 @@ class Orchestrator:
             status = await self._await_write(row.id)
         except TimeoutError:
             status = "pending"
-        except Exception:  # noqa: BLE001: never lose the customer's reply over a write-back error
+        except Exception:  # noqa: BLE001 -- never lose the customer's reply over a write-back error
             log.exception("write-back failed awb=%s", conv.awb)
             status = "error"
 
@@ -507,11 +507,11 @@ class Orchestrator:
         append(s, type="opt_out", **ctx)
         out = self._send(s, conv, [responder.render("stop_ack", conv.language or "en")])
 
-        awbs = list(
-            await s.scalars(
-                select(Shipment.awb).where(Shipment.tenant_fp == conv.tenant_fp, Shipment.phone_hash == phash)
-            )
-        )
+        if get_settings().opt_out_scope == "shipment":
+            awbs = [conv.awb]
+        else:
+            q = select(Shipment.awb).where(Shipment.tenant_fp == conv.tenant_fp, Shipment.phone_hash == phash)
+            awbs = list(await s.scalars(q))
         others = await s.scalars(
             select(Conversation).where(
                 Conversation.tenant_fp == conv.tenant_fp,
@@ -529,7 +529,7 @@ class Orchestrator:
             row = await self.outbox.enqueue(conv.tenant_fp, awb, "opt-out", Action.OPT_OUT, {}, conv.id)
             try:
                 await self._await_write(row.id)
-            except Exception:  # noqa: BLE001: the local opt-out already blocks messaging
+            except Exception:  # noqa: BLE001 -- the local opt-out already blocks messaging
                 log.exception("opt-out write-back failed awb=%s", awb)
         return out
 

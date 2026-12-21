@@ -48,6 +48,8 @@ select = ["E", "F", "I", "B", "UP", "ASYNC", "SIM"]
 "app/agent/responder.py" = ["E501"]
 "app/agent/guards.py" = ["E501"]
 "tests/*" = ["E501"]
+"scripts/gen_synthetic.py" = ["E501"]  # phrase pools in 4 languages
+"eval/run_eval.py" = ["E501"]  # markdown report rows
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends"]

@@ -95,3 +95,35 @@ async def test_eval_path_timeout_does_not_cancel_the_write(monkeypatch):
     assert "team will confirm" in replies[0]  # answered without waiting for the TMS
     await asyncio.gather(*orch._bg)
     assert len(shared_fake().changes("T1", Action.RESCHEDULE)) == 1
+
+
+async def _opt_out_writes(awbs):
+    return [a for a in awbs for w in shared_fake().changes(a) if w[2].value == "opt_out"]
+
+
+async def test_stop_scope_phone_silences_every_shipment_to_that_number():
+    _, fp = new_tenant([make_event(a, phone="9333333333") for a in ("S1", "S2", "S3")])
+    orch, client = get_orchestrator(), client_for(fp)
+    c1, _ = await orch.start(fp, await client.find_ndr("S1"))
+    c2, _ = await orch.start(fp, await client.find_ndr("S2"))
+    assert await orch.handle(c1, "STOP")  # one ack
+    assert await orch.handle(c2, "kal shaam") == []  # the other open conversation is closed too
+    c3, greeting = await orch.start(fp, await client.find_ndr("S3"))
+    assert greeting == []  # a new NDR to that number is never messaged
+    status = {c.id: c.status for c in await conversations()}
+    assert {status[c1], status[c2], status[c3]} == {"closed_opt_out"}
+    assert sorted(await _opt_out_writes(["S1", "S2", "S3"])) == ["S1", "S2"]  # S3 was never contacted
+
+
+async def test_stop_scope_shipment_only_closes_this_ndr(monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "opt_out_scope", "shipment")
+    _, fp = new_tenant([make_event(a, phone="9444444444") for a in ("T1", "T2")])
+    orch, client = get_orchestrator(), client_for(fp)
+    c1, _ = await orch.start(fp, await client.find_ndr("T1"))
+    assert await orch.handle(c1, "stop.")
+    c2, greeting = await orch.start(fp, await client.find_ndr("T2"))
+    assert greeting  # same phone, different shipment: still contacted
+    assert await orch.handle(c2, "kal shaam")
+    assert await _opt_out_writes(["T1", "T2"]) == ["T1"]

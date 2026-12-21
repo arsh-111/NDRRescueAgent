@@ -43,13 +43,14 @@ Real WhatsApp/SMS delivery and templates · voice calls · prepaid NDRs · payme
 
 ## Risks
 
-1. **The TMS sandbox host is down** (NXDOMAIN at kick-off +0). Blocks API discovery; we build against a FakeTMS built from the transcript and swap in real paths later.
+1. **The TMS sandbox host was down** at kick-off (NXDOMAIN). Resolved: the new host was probed on 2026-12-21 and the client reconciled (`docs/tms-api.md`).
 2. **Double-booked re-attempts** from lost responses and retries → outbox + `Idempotency-Key` + read-before/verify-after write.
 3. **PII to third-party LLM.** The new address arrives inside the customer's message, so it's masked before the LLM call and rehydrated in our code.
 4. **Rate limit of 30/min per key** shared by polling, reads, writes and verification. At a burst of 2,000 NDRs, ingestion alone is 40 pages, so a backlog drains slowly and the 30-min SLA can slip. Prioritise the oldest open NDRs.
 5. **Eval set is templated.** High accuracy there says little about real text; keep a held-out split and add hand-written hard cases.
 6. **Language prior is wrong** for some customers (CRM says `hi` for a Tamil name in Mumbai; Hinglish is never tagged).
 7. **No-Sunday and "today" slots** interact with time zones (Asia/Kolkata) and the courier's run cut-off (unknown).
+8. **Free-tier LLMs may train on prompts.** Gemini's unpaid tier says Google may use submitted content to improve its products, human reviewers may read it, and "do not submit sensitive, confidential, or personal information". Groq and OpenRouter free models have their own terms. Mitigation: the rules answer most turns, only masked text reaches any provider, Gemini is last in the chain, and `LLM_CHAIN` can drop it. A paid tier or DPA is needed before production.
 
 ## Open questions for Dellivery
 

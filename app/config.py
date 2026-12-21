@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -53,6 +54,9 @@ class Settings(BaseSettings):
 
     # Contact offered when we close a chat (abuse) or decline a refund/discount ask; brand config overrides.
     ops_contact: str = "help@dellivery.example"
+    # phone: STOP silences every shipment to that number for the tenant (legal default).
+    # shipment: only this NDR's conversation and AWB (sandbox NDRs all share one phone).
+    opt_out_scope: Literal["phone", "shipment"] = "phone"
 
     log_level: str = "INFO"
 
