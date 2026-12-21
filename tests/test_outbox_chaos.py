@@ -11,7 +11,7 @@ from app.tms.fake import FakeTMS, SimulatedCrash, make_events
 from app.tms.models import Action
 from app.tms.ratelimit import reset_limiters
 from app.tms.tenancy import fingerprint
-from app.writeback.outbox import Outbox, idempotency_key
+from app.writeback.outbox import Outbox, idempotency_key, tag_for
 from tests.tms_helpers import client_for
 
 KEY = "sk_test_alpha"
@@ -136,7 +136,7 @@ async def test_idempotency_key_is_deterministic_and_sent(fake):
 
 
 async def test_already_applied_is_skipped_without_writing(fake):
-    fake.tenants[KEY].shipments[AWB]["reattempt"] = dict(SLOT)
+    fake.tenants[KEY].shipments[AWB].update(next_attempt=dict(SLOT), status="REATTEMPT_SCHEDULED")
     ob = outbox_for(fake)
     row = await enqueue(ob)
     assert await ob.process(row.id) == "skipped"
@@ -159,7 +159,12 @@ async def test_unserviceable_pincode_fails_without_change(fake):
     row = await enqueue(
         ob,
         Action.ADDRESS_UPDATE,
-        {"line1": "Flat 302, Shanti Apartments", "landmark": "SBI ATM", "pincode": "560038"},
+        {
+            "line1": "Flat 302, Shanti Apartments",
+            "landmark": "SBI ATM",
+            "city": "Bengaluru",
+            "pincode": "560038",
+        },
     )
     assert await ob.process(row.id) == "failed"
     assert fake.changes() == []
@@ -170,7 +175,12 @@ async def test_unserviceable_pincode_fails_without_change(fake):
     [
         (
             Action.ADDRESS_UPDATE,
-            {"line1": "Flat 302, Shanti Apartments", "landmark": "SBI ATM", "pincode": "400021"},
+            {
+                "line1": "Flat 302, Shanti Apartments",
+                "landmark": "SBI ATM",
+                "city": "Mumbai",
+                "pincode": "400021",
+            },
         ),
         (Action.RTO, {}),
         (Action.PREPAID_SWITCH, {}),
@@ -209,3 +219,35 @@ async def test_tenants_use_their_own_keys(fake):
     assert a.idempotency_key != b.idempotency_key
     await ob.process_pending()
     assert {(w[0], w[1]) for w in fake.writes} == {(KEY, AWB), ("sk_test_beta", "BETA000001")}
+
+
+# --- behaviour verified on the real sandbox (docs/tms-api.md) ------------------------------------
+
+
+async def test_write_tags_land_in_tms_timeline_and_verify_uses_them(fake):
+    fake.inject("lost_timeout", on="write")
+    ob = outbox_for(fake)
+    row = await enqueue(ob, Action.RTO, {})
+    assert await ob.process(row.id) == "done"
+    tag = tag_for(row.idempotency_key)
+    events = fake.tenants[KEY].shipments[AWB]["timeline"]
+    assert [e["event"] for e in events if tag in e["detail"]] == ["RTO_CONFIRMED"]
+    assert len(fake.changes(AWB, Action.RTO)) == 1
+
+
+async def test_reschedule_after_rto_is_blocked(fake):
+    # The real TMS accepts a reattempt on an RTO_CONFIRMED shipment; we must not send it.
+    fake.tenants[KEY].shipments[AWB]["status"] = "RTO_CONFIRMED"
+    ob = outbox_for(fake)
+    row = await enqueue(ob)
+    assert await ob.process(row.id) == "blocked"
+    assert fake.changes() == []
+
+
+async def test_address_write_sends_city(fake):
+    ob = outbox_for(fake)
+    payload = {"line1": "12, MG Road", "landmark": "temple", "city": "Chennai", "pincode": "600020"}
+    row = await enqueue(ob, Action.ADDRESS_UPDATE, payload)
+    assert await ob.process(row.id) == "done"
+    assert fake.changes(AWB)[0][3] == payload
+    assert fake.tenants[KEY].shipments[AWB]["address"]["city"] == "Chennai"

@@ -68,7 +68,7 @@ def rescheduled(offset: int, slot: str, writes: int = 1) -> Final:
         w = await h.writes(key)
         assert [x["action"] for x in w] == ["reschedule"] * writes, w
         shp = await h.shipment(key, awbs[0])
-        assert shp["reattempt"] == {"date": expected_date(offset), "slot": slot}, shp
+        assert shp["next_attempt"] == {"date": expected_date(offset), "slot": slot}, shp
 
     return check
 
@@ -383,4 +383,4 @@ async def test_sunday_request_is_moved_to_monday(harness: Harness, monkeypatch):
     replies = await harness.say(cid, "tomorrow evening")  # tomorrow = Sunday
     assert "Sundays" in replies[0] and "Mon 28 Dec" in replies[0]
     await harness.say(cid, "yes")
-    assert (await harness.shipment(key, "AWB1"))["reattempt"] == {"date": "2026-12-28", "slot": "evening"}
+    assert (await harness.shipment(key, "AWB1"))["next_attempt"] == {"date": "2026-12-28", "slot": "evening"}

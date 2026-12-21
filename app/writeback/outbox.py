@@ -1,6 +1,6 @@
 """Idempotent TMS write-back: durable outbox + idempotency key + read-before-write + verify-after-write (§6).
 
-Loop per row:  read state -> already applied? done : conflict? blocked : mark in_flight, send once
+Loop per row:  read state (+ timeline) -> applied? done : conflict? blocked : in_flight, send once
   - send OK           -> next loop reads state again = verify
   - lost/5xx/timeout  -> next loop reads state first; resends ONLY if the change is not there
   - 429               -> limiter honours Retry-After, then same as above
@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import WritebackOutbox
 from app.timeline.service import append
+from app.tms import schema
 from app.tms.client import TMSClient, TMSError
 from app.tms.client import client_for as default_client_for
 from app.tms.models import Action, ShipmentState
@@ -33,28 +34,36 @@ def idempotency_key(tenant_fp: str, awb: str, episode_id: str, action: Action | 
     return hashlib.sha256(f"{tenant_fp}|{awb}|{episode_id}|{Action(action).value}".encode()).hexdigest()
 
 
-def is_applied(action: Action, payload: dict[str, Any], s: ShipmentState) -> bool:
+def tag_for(key: str) -> str:
+    """Short marker we put in the reattempt note / RTO reason; the TMS echoes it into the timeline."""
+    return f"ndr-agent:{key[:12]}"
+
+
+def is_applied(action: Action, payload: dict[str, Any], s: ShipmentState, tag: str = "") -> bool:
+    """Desired change already present: in the shipment state, or as OUR tagged event in its timeline."""
+    if tag and any(t.event == schema.TIMELINE_EVENT[action] and tag in t.detail for t in s.timeline):
+        return True
     if action is Action.RESCHEDULE:
-        return s.reattempt is not None and (str(s.reattempt.date), s.reattempt.slot) == (
-            payload["date"],
-            payload["slot"],
+        return (
+            s.status == schema.STATUS_REATTEMPT
+            and s.reattempt is not None
+            and (str(s.reattempt.date), s.reattempt.slot) == (payload["date"], payload["slot"])
         )
     if action is Action.ADDRESS_UPDATE:
         a = s.address
-        return a is not None and (a.line1, a.landmark, a.pincode) == (
-            payload["line1"],
-            payload["landmark"],
-            payload["pincode"],
+        return a is not None and (a.line1, a.landmark, a.city, a.pincode) == tuple(
+            payload.get(k) for k in ("line1", "landmark", "city", "pincode")
         )
     if action is Action.RTO:
         return s.rto
     if action is Action.PREPAID_SWITCH:
-        return s.payment_mode == "PREPAID"
+        return s.payment_mode in schema.PREPAID_MODES
     return s.opted_out  # OPT_OUT
 
 
 def conflict(action: Action, s: ShipmentState) -> str | None:
-    if action is Action.RTO and s.reattempt is not None:
+    # The TMS itself allows both of these (probed), so this guard is the only protection.
+    if action is Action.RTO and s.status == schema.STATUS_REATTEMPT:
         return "rto_over_scheduled_reattempt"  # never RTO over a reschedule without human reconciliation
     if action in (Action.RESCHEDULE, Action.ADDRESS_UPDATE, Action.PREPAID_SWITCH) and s.rto:
         return "shipment_already_rto"
@@ -157,7 +166,7 @@ class Outbox:
                 await asyncio.sleep(client.backoff(loop))
                 continue
 
-            if is_applied(action, row.payload, state):
+            if is_applied(action, row.payload, state, tag_for(row.idempotency_key)):
                 if row.attempts:  # we sent it at some point (maybe before a crash): it landed
                     return await finish("done", "writeback_verified")
                 return await finish("skipped", "writeback_skipped_already_applied")
@@ -170,7 +179,8 @@ class Outbox:
             await s.commit()  # durable BEFORE sending, so a crash is recoverable
 
             try:
-                await client.write(action, row.awb, row.payload, row.idempotency_key)
+                key = row.idempotency_key
+                await client.write(action, row.awb, row.payload, key, tag_for(key))
             except TMSError as e:
                 if not e.retryable:
                     return await finish(

@@ -84,3 +84,16 @@ Reason × action: `CUSTOMER_REFUSED` resolves only to `rto`, `no_promise` or `cl
 2. Confirm-on-first-reply design: one NLU pass fills every slot; ask only for what is actually missing or invalid.
 3. PII: the customer's *new* address arrives inside their message. The masker must replace house/flat numbers before the LLM call and rehydrate the extracted `line1`.
 4. Language: `preferred_language` is a weak prior; Hinglish is never tagged.
+
+## Pack v1.1 (2026-12-21)
+
+Diffed against v1 file by file: `client_brief.md`, `kickoff_transcript.md`, `ndr_events.jsonl` and
+`sample_conversations.jsonl` are **byte-identical**. Only `README.md` changed:
+- the title says v1.1;
+- the sandbox is now `https://d2fx6o52qv8n2b.cloudfront.net` (the v1 host never resolved);
+- new: "Each key gets its own copy of these 2,000 NDR events, with its own AWB and NDR id prefix and fresh
+  attempt times". Confirmed by probing: AWBs look like `DLV6B25100000` for tenant `t6b258070`, not the dataset's AWBs.
+  So never hard-code dataset AWBs against the sandbox; look them up per key.
+
+No profile numbers above change. `scripts/fetch_data.sh` uses a local `data/*dellivery_pack_v1.1.zip` (the
+v1.1 zip was handed out, with no public URL) and falls back to the v1 download, which has the same data.

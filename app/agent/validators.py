@@ -38,6 +38,15 @@ def pincode_matches_city(pin: str, city: str | None) -> bool | None:
     return None if prefix is None else pin.startswith(prefix)
 
 
+def city_for_pincode(pin: str) -> str | None:
+    """Our city name for a pincode prefix we know (title case), else None."""
+    names = {"bangalore": "Bengaluru"}
+    for city, prefix in CITY_PIN_PREFIX.items():
+        if pin.startswith(prefix):
+            return names.get(city, city.title())
+    return None
+
+
 def check_reattempt(d: date, slot: str, now: datetime | None = None) -> tuple[str | None, date | None]:
     """Returns (problem, suggested_date). problem is None when the date+slot is bookable."""
     now = now or now_ist()

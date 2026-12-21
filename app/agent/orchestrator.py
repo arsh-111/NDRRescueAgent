@@ -20,7 +20,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.agent import flows, guards, responder
 from app.agent.language import LANGS, detect
 from app.agent.nlu import Nlu, understand
-from app.agent.validators import check_reattempt, is_valid_pincode, now_ist, pincode_matches_city
+from app.agent.validators import (
+    check_reattempt,
+    city_for_pincode,
+    is_valid_pincode,
+    now_ist,
+    pincode_matches_city,
+)
 from app.config import get_settings
 from app.db.models import Conversation, Message, NdrEvent, OptOut, Shipment
 from app.db.session import SessionLocal
@@ -356,7 +362,9 @@ class Orchestrator:
         if p["kind"] == "reschedule":
             action, payload = Action.RESCHEDULE, {"date": p["date"], "slot": p["slot"]}
         elif p["kind"] == "address":
-            action, payload = Action.ADDRESS_UPDATE, {k: p[k] for k in ("line1", "landmark", "pincode")}
+            city = city_for_pincode(p["pincode"]) or st["city"]  # TMS keeps the OLD city if we omit it
+            payload = {**{k: p[k] for k in ("line1", "landmark", "pincode")}, "city": city}
+            action = Action.ADDRESS_UPDATE
         else:
             action, payload = Action.RTO, {}
         append(s, type="outcome_confirmed", revision=st["revision"], **p, **ctx)

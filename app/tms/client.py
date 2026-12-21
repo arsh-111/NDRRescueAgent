@@ -134,34 +134,46 @@ class TMSClient:
         for _ in range(self.page_cap):
             if page is None:
                 return
-            body = await self.request("GET", schema.NDR_EVENTS_PATH, params=schema.page_params(page))
+            body = await self.request("GET", schema.NDR_PATH, params=schema.page_params(page))
             yield page, [schema.parse_ndr_event(raw) for raw in schema.page_items(body)]
             page = schema.next_page(body, page)
         if page is not None:
             log.warning("tms pagination hit page cap=%d tenant=%s", self.page_cap, self.fp)
 
     async def find_ndr(self, awb: str) -> NdrEvent | None:
-        """Latest NDR event for an AWB: filtered query first, then a capped scan of the feed."""
-        body = await self.request("GET", schema.NDR_EVENTS_PATH, params=schema.ndr_lookup_params(awb))
-        hits = [e for e in map(schema.parse_ndr_event, schema.page_items(body)) if e.awb == awb]
-        if not hits:  # the filter may not exist on the real TMS (UNVERIFIED): fall back to scanning
+        """Latest NDR event for an AWB via GET /v1/ndr?awb= (open or closed)."""
+        body = await self.request("GET", schema.NDR_PATH, params=schema.ndr_lookup_params(awb))
+        raw = schema.page_items(body)
+        hits = [e for e in map(schema.parse_ndr_event, raw) if e.awb == awb]
+        if raw and not hits:  # last resort: the filter was ignored (other AWBs came back), so scan the feed
+            log.warning("tms ?awb= filter ignored; scanning feed tenant=%s", self.fp)
             async for _, events in self.iter_ndr_pages():
                 hits += [e for e in events if e.awb == awb]
         return max(hits, key=lambda e: (e.attempt_no, e.attempted_at)) if hits else None
 
+    async def ndr_page(self, page: int) -> tuple[list[NdrEvent], int]:
+        """One page of OPEN NDRs and the current last page number (for the poller's tail walk)."""
+        body = await self.request("GET", schema.NDR_PATH, params=schema.page_params(page))
+        return [schema.parse_ndr_event(r) for r in schema.page_items(body)], schema.last_page(body)
+
+    async def register_webhook(self, url: str) -> None:
+        await self.request("POST", schema.WEBHOOKS_PATH, json={"url": url})
+
     # --- writes (single attempt; see outbox) ---
-    async def write(self, action: Action, awb: str, payload: dict[str, Any], idempotency_key: str) -> None:
+    async def write(
+        self, action: Action, awb: str, payload: dict[str, Any], idempotency_key: str, tag: str = ""
+    ) -> None:
         await self.send_once(
             schema.WRITE_METHOD,
             schema.WRITE_PATHS[action].format(awb=awb),
-            json=schema.write_body(action, payload),
+            json=schema.write_body(action, payload, tag),
             headers={schema.IDEMPOTENCY_HEADER: idempotency_key},
         )
 
 
 async def create_tenant(base_url: str, transport: httpx.AsyncBaseTransport | None = None) -> str:
     async with httpx.AsyncClient(base_url=base_url, timeout=TIMEOUT, transport=transport) as http:
-        resp = await http.post(schema.CREATE_TENANT_PATH)
+        resp = await http.post(schema.CREATE_TENANT_PATH, json={"name": "ndr-rescue-agent"})
         resp.raise_for_status()
         return resp.json()[schema.TENANT_KEY_FIELD]
 

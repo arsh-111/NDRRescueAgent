@@ -1,4 +1,8 @@
-# Render blueprint: New + > Blueprint > pick this repo.
+# Render blueprint: New + > Blueprint > pick this repo. The container runs `alembic upgrade head` on start.
+databases:
+  - name: ndr-db
+    plan: free
+
 services:
   - type: web
     name: ndr-rescue-agent
@@ -6,14 +10,22 @@ services:
     plan: free
     healthCheckPath: /healthz
     envVars:
+      - key: DATABASE_URL              # postgres://... is rewritten to postgresql+psycopg:// in app/config.py
+        fromDatabase:
+          name: ndr-db
+          property: connectionString
       - key: EVAL_HOOKS_ENABLED
         value: "true"
       - key: FAKE_TMS_ENABLED          # serves /fake-tms and routes sk_fake_ keys to it (demo + remote tests)
         value: "true"
-      - key: TMS_BASE_URL              # graders' / real TMS; their keys go here
-        value: https://d1koyi9gmfyw6w.cloudfront.net
-      - key: DATABASE_URL              # free plan: ephemeral SQLite; switch to Render Postgres (postgresql+asyncpg://...) later
-        value: sqlite+aiosqlite:////tmp/ndr.db
+      - key: TMS_BASE_URL              # graders pass their own key per request; it is used against this URL
+        value: https://d2fx6o52qv8n2b.cloudfront.net
+      - key: TMS_API_KEY               # OUR sandbox tenant, for the poller + webhook (console demo)
+        sync: false
+      - key: POLLER_ENABLED
+        value: "false"
+      - key: REMINDER_AFTER_MINUTES
+        value: "30"
       - key: LLM_PROVIDER              # "anthropic" + ANTHROPIC_API_KEY to enable the LLM NLU overlay
         value: none
       - key: ANTHROPIC_API_KEY

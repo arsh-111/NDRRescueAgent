@@ -1,7 +1,6 @@
 """Domain models for TMS data, in OUR names. Wire format lives only in app/tms/schema.py.
 
-NdrEvent mirrors the seeded dataset (data/ndr_events.jsonl), which the pack says is what the sandbox seeds.
-ShipmentState is UNVERIFIED in shape (see schema.parse_shipment).
+NdrEvent mirrors the seeded dataset (data/ndr_events.jsonl); verified identical to the sandbox feed.
 """
 
 from datetime import date, datetime
@@ -52,13 +51,24 @@ class Reattempt(BaseModel):
     slot: Slot
 
 
+class TimelineEntry(BaseModel):
+    at: datetime
+    event: str
+    detail: str = ""
+
+
 class ShipmentState(BaseModel):
     awb: str
-    reattempt: Reattempt | None = None
+    status: str = ""
+    reattempt: Reattempt | None = None  # wire: next_attempt (kept after an RTO, so check status too)
     address: Address | None = None
     payment_mode: str = "COD"
-    rto: bool = False
     opted_out: bool = False
+    timeline: list[TimelineEntry] = []
+
+    @property
+    def rto(self) -> bool:
+        return self.status == "RTO_CONFIRMED"
 
 
 class Action(StrEnum):
@@ -67,9 +77,3 @@ class Action(StrEnum):
     RTO = "rto"
     PREPAID_SWITCH = "prepaid_switch"
     OPT_OUT = "opt_out"
-
-
-class AddressUpdate(BaseModel):
-    line1: str
-    landmark: str
-    pincode: str

@@ -82,7 +82,7 @@ tests/
 
 ## 5. TMS integration rules (M2)
 
-The sandbox is at `https://d1koyi9gmfyw6w.cloudfront.net` (docs at `/`; create a key with `POST /v1/sandbox/tenants`). **As of 2026-12-21 the host does not resolve (NXDOMAIN); see `docs/tms-api.md` for what the kick-off call states: 50/page pagination, `Idempotency-Key` header dedupe, pincode endpoint, opt-out endpoint, a lossy webhook.** Docs are thin on purpose. **Before writing client code, read the docs, probe every endpoint with a real key, and write down the real paths, fields, enums, pagination style, error shapes and any idempotency support in `docs/tms-api.md`.** Never invent field names; if unsure, probe.
+The sandbox is at `https://d2fx6o52qv8n2b.cloudfront.net` (docs at `/`; create a key with `POST /v1/sandbox/tenants {"name"}`). **Probed and VERIFIED 2026-12-21: see `docs/tms-api.md`** (Bearer auth, `/v1/ndr` page/per_page/next_page with open-only default, `?awb=`, shipment `status`/`next_attempt`/`timeline`, Idempotency-Key replay, `/payment-mode`, opt-out 409s later writes, the TMS does NOT block RTO-over-reattempt). Wire details live only in `app/tms/schema.py`. Never invent field names; if unsure, probe.
 
 Client requirements:
 - **Rate limit:** async token bucket per API key at a safe margin below 30 req/min (default 27/min, burst small). Every TMS call, including retries and verification reads, goes through it. Respect `Retry-After` on 429.
