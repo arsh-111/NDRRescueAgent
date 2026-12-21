@@ -20,6 +20,18 @@ class Settings(BaseSettings):
     tms_backoff_cap_s: float = 8.0
     tms_page_cap: int = 200
 
+    # In-process FakeTMS at /fake-tms; API keys starting with "sk_fake_" are routed to it (tests, demos).
+    fake_tms_enabled: bool = False
+
+    # LLM (optional): "none" = rule-based NLU only.
+    llm_provider: str = "none"
+    anthropic_api_key: str = ""
+    llm_model: str = "claude-haiku-5-5"
+    usd_inr: float = 88.0
+
+    # Eval path waits at most this long for a write-back before replying.
+    writeback_wait_s: float = 20.0
+
     log_level: str = "INFO"
 
 

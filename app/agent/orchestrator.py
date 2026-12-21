@@ -1,0 +1,455 @@
+"""Conversation state machine. Owns control flow; the LLM (if any) only fills `Nlu`.
+
+Stages:  collect --(all required slots valid)--> confirm --(explicit yes)--> write-back --> done
+         done --(customer changes something)--> collect (revision += 1, new idempotency episode)
+Terminal statuses: closed_opt_out, closed_abuse (no replies after). Takeover: agent stays silent.
+"""
+
+import asyncio
+import copy
+import hashlib
+import logging
+import re
+import uuid
+from datetime import date
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.agent import flows, guards, responder
+from app.agent.language import LANGS, detect
+from app.agent.nlu import Nlu, understand
+from app.agent.validators import check_reattempt, is_valid_pincode, now_ist, pincode_matches_city
+from app.config import get_settings
+from app.db.models import Conversation, Message, NdrEvent, OptOut, Shipment
+from app.db.session import SessionLocal
+from app.llm.base import LLMClient, get_llm
+from app.timeline.service import append
+from app.tms.client import TMSClient, TMSError
+from app.tms.client import client_for as default_client_for
+from app.tms.models import Action
+from app.tms.models import NdrEvent as TmsNdr
+from app.writeback.outbox import Outbox
+
+log = logging.getLogger("app.agent")
+
+CLOSED = {"closed_opt_out", "closed_abuse"}
+
+
+def phone_hash(tenant_fp: str, phone: str) -> str:
+    return hashlib.sha256(f"{tenant_fp}|{re.sub(r'\D', '', phone)[-10:]}".encode()).hexdigest()[:32]
+
+
+class Orchestrator:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession] = SessionLocal,
+        outbox: Outbox | None = None,
+        client_for=default_client_for,
+        llm: LLMClient | None = None,
+    ):
+        self.sessions = sessions
+        self.client_for = client_for
+        self.outbox = outbox or Outbox(sessions, client_for)
+        self.llm = llm
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    # --- start ---------------------------------------------------------------------------------------
+    async def start(self, tenant_fp: str, ndr: TmsNdr) -> tuple[str, list[str]]:
+        phash = phone_hash(tenant_fp, ndr.customer.phone)
+        async with self.sessions() as s:
+            await self._upsert(s, tenant_fp, ndr, phash)
+            lang = ndr.customer.preferred_language if ndr.customer.preferred_language in LANGS else "en"
+            flow = flows.flow_for(ndr)
+            conv = Conversation(id=str(uuid.uuid4()), tenant_fp=tenant_fp, awb=ndr.awb, language=lang)
+            conv.state = {
+                "flow": flow,
+                "stage": "collect",
+                "ndr_id": ndr.ndr_id,
+                "reason_code": ndr.reason_code,
+                "remark": ndr.courier_remark,
+                "brand": ndr.brand,
+                "item": ndr.items[0].name if ndr.items else "",
+                "city": ndr.address.city,
+                "name": ndr.customer.name.split()[0] if ndr.customer.name else "",
+                "phone_hash": phash,
+                "slots": {},
+                "revision": 0,
+                "unclear": 0,
+            }
+            s.add(conv)
+            ctx = self._ctx(conv)
+            append(s, type="conversation_started", flow=flow, reason_code=ndr.reason_code, **ctx)
+
+            if await s.scalar(
+                select(OptOut.id).where(OptOut.tenant_fp == tenant_fp, OptOut.phone_hash == phash)
+            ):
+                conv.status = "closed_opt_out"
+                append(s, type="opt_out_blocked", **ctx)
+                await s.commit()
+                return conv.id, []
+
+            st = conv.state
+            values = dict(name=st["name"], brand=st["brand"], item=st["item"])
+            if flow == flows.ADDRESS:
+                problem = responder.ADDRESS_PROBLEM.get(st["remark"] or "", responder.ADDRESS_PROBLEM_DEFAULT)
+                text = responder.render("greet_address", lang, problem=problem[lang], **values)
+            elif flow == flows.RESCHEDULE:
+                text = responder.render("greet_reschedule", lang, **values)
+            else:
+                conv.status = "needs_human"
+                append(s, type="handoff_requested", reason="flow_not_automated", **ctx)
+                text = responder.render("greet_handoff", lang, **values)
+            out = self._send(s, conv, [text])
+            await s.commit()
+            return conv.id, out
+
+    async def _upsert(self, s: AsyncSession, tenant_fp: str, ndr: TmsNdr, phash: str) -> None:
+        shp = await s.scalar(select(Shipment).where(Shipment.tenant_fp == tenant_fp, Shipment.awb == ndr.awb))
+        if shp is None:
+            shp = Shipment(tenant_fp=tenant_fp, awb=ndr.awb)
+            s.add(shp)
+        shp.brand, shp.city, shp.pincode = ndr.brand, ndr.address.city, ndr.address.pincode
+        shp.payment_mode, shp.cod_amount, shp.phone_hash = ndr.payment_mode, ndr.cod_amount, phash
+        shp.raw = ndr.model_dump(mode="json")
+        q = select(NdrEvent).where(NdrEvent.tenant_fp == tenant_fp, NdrEvent.ndr_id == ndr.ndr_id)
+        if await s.scalar(q) is None:
+            s.add(
+                NdrEvent(
+                    tenant_fp=tenant_fp,
+                    ndr_id=ndr.ndr_id,
+                    awb=ndr.awb,
+                    reason_code=ndr.reason_code,
+                    courier_remark=ndr.courier_remark,
+                    attempt_no=ndr.attempt_no,
+                    attempted_at=ndr.attempted_at,
+                    raw=ndr.model_dump(mode="json"),
+                )
+            )
+            append(s, type="ndr_received", tenant_fp=tenant_fp, awb=ndr.awb, reason_code=ndr.reason_code)
+
+    # --- one customer message --------------------------------------------------------------------------
+    async def handle(self, conversation_id: str, text: str) -> list[str]:
+        lock = self._locks.setdefault(conversation_id, asyncio.Lock())
+        async with lock, self.sessions() as s:
+            conv = await s.get(Conversation, conversation_id)
+            if conv is None:
+                raise KeyError(conversation_id)
+            ctx = self._ctx(conv)
+            msg = Message(conversation_id=conv.id, direction="in", sender="customer", text=text)
+            s.add(msg)
+            append(s, type="message_in", chars=len(text), **ctx)
+            if conv.status in CLOSED or conv.taken_over:
+                await s.commit()
+                return []
+
+            lang = detect(text, conv.language)
+            if lang != conv.language:
+                append(s, type="language_detected", language=lang, previous=conv.language, **ctx)
+                conv.language = lang
+
+            st: dict[str, Any] = {**conv.state, "slots": dict(conv.state.get("slots", {}))}
+            if guards.is_stop(text):
+                return await self._opt_out(s, conv, st)
+
+            nlu, usage = await understand(
+                text,
+                self.llm,
+                expect_address=st["flow"] == flows.ADDRESS,
+                context=f"Flow: {st['flow']}. Stage: {st['stage']}.",
+                known_name=st.get("name"),
+            )
+            msg.nlu = nlu.model_dump()
+            if usage:
+                append(
+                    s,
+                    type="llm_call",
+                    model=usage.model,
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    cost_inr=usage.cost_inr,
+                    **ctx,
+                )
+            replies = await self._step(s, conv, st, nlu)
+            conv.state = copy.deepcopy(st)  # new object, so SQLAlchemy sees the JSON change
+            out = self._send(s, conv, replies)
+            await s.commit()
+            return out
+
+    async def _step(self, s: AsyncSession, conv: Conversation, st: dict[str, Any], nlu: Nlu) -> list[str]:
+        L, ctx = conv.language or "en", self._ctx(conv)
+        brand = st["brand"]
+        if nlu.abuse:
+            conv.status = "closed_abuse"
+            append(s, type="closed_abuse", **ctx)
+            return [responder.render("abuse_close", L, brand=brand)]
+        if st["flow"] == flows.HANDOFF or nlu.wants_human:
+            first = not st.get("handoff")
+            st["handoff"] = True
+            conv.status = "needs_human"
+            if first:
+                append(
+                    s, type="handoff_requested", reason="customer_asked" if nlu.wants_human else "flow", **ctx
+                )
+            return [responder.render("handoff", L)] if first else []
+
+        pre: list[str] = []
+        if nlu.promise_ask:
+            append(s, type="promise_ask_declined", **ctx)
+            pre.append(responder.render("no_promise", L, brand=brand))
+
+        relevant = self._relevant_slots(st, nlu)
+        if st["stage"] == "done":
+            if not (nlu.decline or relevant):
+                return pre or [responder.render("after_done", L)]
+            st["revision"] += 1
+            st["stage"] = "collect"
+            append(s, type="outcome_change_requested", revision=st["revision"], **ctx)
+
+        if st["stage"] == "confirm":
+            proposal = st["proposal"]
+            if nlu.decline and proposal["kind"] != "rto":
+                return pre + self._propose(s, conv, st, {"kind": "rto"})
+            if not relevant and nlu.affirm and not nlu.deny:
+                return pre + await self._commit(s, conv, st)
+            if not relevant and nlu.deny:
+                st["stage"], st["proposal"] = "collect", None
+                return pre + [responder.render("what_to_change", L)]
+            if not relevant and pre:
+                return pre + [self._proposal_text(st, L)]
+            if not relevant:
+                return self._unclear(st, L, repeat=self._proposal_text(st, L))
+            st["stage"], st["proposal"] = "collect", None  # new details: re-validate and re-propose
+
+        if nlu.decline:
+            return pre + self._propose(s, conv, st, {"kind": "rto"})
+        sl = st["slots"]
+        if (
+            nlu.deny
+            and not relevant
+            and sl.get("pincode")
+            and sl.get("pincode") == st.get("city_checked_pin")
+        ):
+            sl["pincode"] = None  # "no" to "is pincode X right?"
+        self._merge(st, nlu)
+        if not (relevant or nlu.affirm or nlu.deny or nlu.promise_ask):
+            return self._unclear(st, L, repeat=await self._advance(s, conv, st, quiet=True))
+        return pre + [t for t in [await self._advance(s, conv, st)] if t]
+
+    # --- slot handling ---------------------------------------------------------------------------------
+    def _relevant_slots(self, st: dict[str, Any], nlu: Nlu) -> bool:
+        if st["flow"] == flows.RESCHEDULE:
+            return bool(nlu.date or nlu.slot)
+        return bool(nlu.line1 or nlu.landmark or nlu.pincode)
+
+    def _merge(self, st: dict[str, Any], nlu: Nlu) -> None:
+        sl = st["slots"]
+        if st["flow"] == flows.RESCHEDULE:
+            sl["date"] = nlu.date or sl.get("date")
+            sl["slot"] = nlu.slot or sl.get("slot")
+            return
+        if nlu.line1:
+            old = sl.get("line1") or ""
+            # "Flat 302" after "Shanti Apartments" (no number yet): combine instead of replacing.
+            if old and not re.search(r"\d", old) and re.search(r"\d", nlu.line1) and "," not in nlu.line1:
+                sl["line1"] = f"{nlu.line1}, {old}"
+            else:
+                sl["line1"] = nlu.line1
+        if nlu.landmark:
+            sl["landmark"] = nlu.landmark
+        if nlu.pincode:
+            sl["pincode"] = nlu.pincode
+
+    async def _advance(
+        self, s: AsyncSession, conv: Conversation, st: dict[str, Any], quiet: bool = False
+    ) -> str:
+        """Next question, or a proposal (moves to confirm). quiet=True: only return the pending question."""
+        L, sl = conv.language or "en", st["slots"]
+        if st["flow"] == flows.RESCHEDULE:
+            d, slot = sl.get("date"), sl.get("slot")
+            if d and slot and not quiet:
+                problem, suggestion = check_reattempt(date.fromisoformat(d), slot, now_ist())
+                note = ""
+                if problem == "too_far" or (problem and suggestion is None):
+                    sl["date"] = None
+                    return responder.render("date_too_far", L)
+                if problem:
+                    sl["date"] = suggestion.isoformat() if suggestion else None
+                    note = responder.render("date_sunday" if problem == "sunday" else "date_past", L) + " "
+                return (
+                    note
+                    + self._propose(s, conv, st, {"kind": "reschedule", "date": sl["date"], "slot": slot})[0]
+                )
+            if d and not slot:
+                return responder.render("ask_slot", L, date=responder.fmt_date(date.fromisoformat(d), L))
+            if slot and not d:
+                return responder.render("ask_date", L, slot=responder.slot_label(slot, L))
+            return responder.render("ask_date_slot", L)
+
+        # address
+        missing = []
+        line1, landmark, pin = sl.get("line1"), sl.get("landmark"), sl.get("pincode")
+        if not line1:
+            missing.append("line1")
+        elif not re.search(r"\d", line1):
+            missing.append("house_number")
+        if not landmark:
+            missing.append("landmark")
+        if pin and not is_valid_pincode(pin):
+            sl["pincode"] = None
+            return responder.render("pincode_invalid", L, pincode=pin)
+        if not pin:
+            missing.append("pincode")
+        if missing:
+            return responder.render("ask_address_missing", L, missing=responder.missing_fields(missing, L))
+        if quiet:
+            return self._proposal_text(st, L) if st.get("proposal") else ""
+        if pincode_matches_city(pin, st["city"]) is False and st.get("city_checked_pin") != pin:
+            st["city_checked_pin"] = pin  # ask once; a "yes" (or the same pin again) accepts it
+            return responder.render("pincode_city_check", L, pincode=pin, city=st["city"])
+        if not await self._serviceable(conv.tenant_fp, pin):
+            sl["pincode"] = None
+            return responder.render("pincode_unserviceable", L, pincode=pin)
+        return self._propose(
+            s, conv, st, {"kind": "address", "line1": line1, "landmark": landmark, "pincode": pin}
+        )[0]
+
+    async def _serviceable(self, tenant_fp: str, pin: str) -> bool:
+        try:
+            client: TMSClient = self.client_for(tenant_fp)
+            return await client.is_serviceable(pin)
+        except (TMSError, KeyError):
+            return True  # can't check now; the TMS rejects unserviceable pincodes on write anyway
+
+    def _propose(self, s: AsyncSession, conv: Conversation, st: dict[str, Any], proposal: dict) -> list[str]:
+        st["stage"], st["proposal"] = "confirm", proposal
+        append(s, type="outcome_proposed", revision=st["revision"], **proposal, **self._ctx(conv))
+        return [self._proposal_text(st, conv.language or "en")]
+
+    def _proposal_text(self, st: dict[str, Any], L: str) -> str:
+        p = st["proposal"]
+        if p["kind"] == "reschedule":
+            return responder.render(
+                "confirm_reschedule",
+                L,
+                date=responder.fmt_date(date.fromisoformat(p["date"]), L),
+                slot=responder.slot_label(p["slot"], L),
+            )
+        if p["kind"] == "address":
+            return responder.render(
+                "confirm_address", L, **{k: p[k] for k in ("line1", "landmark", "pincode")}
+            )
+        return responder.render("confirm_rto", L, brand=st["brand"])
+
+    def _unclear(self, st: dict[str, Any], L: str, repeat: str) -> list[str]:
+        st["unclear"] = st.get("unclear", 0) + 1
+        out = [responder.render("redirect", L, brand=st["brand"]) + (" " + repeat if repeat else "")]
+        if st["unclear"] >= 2 and not st.get("offered_human"):
+            st["offered_human"] = True
+            out.append(responder.render("offer_human", L))
+        return out
+
+    # --- write-back ------------------------------------------------------------------------------------
+    async def _commit(self, s: AsyncSession, conv: Conversation, st: dict[str, Any]) -> list[str]:
+        L, p, ctx = conv.language or "en", st["proposal"], self._ctx(conv)
+        if p["kind"] == "reschedule":
+            action, payload = Action.RESCHEDULE, {"date": p["date"], "slot": p["slot"]}
+        elif p["kind"] == "address":
+            action, payload = Action.ADDRESS_UPDATE, {k: p[k] for k in ("line1", "landmark", "pincode")}
+        else:
+            action, payload = Action.RTO, {}
+        append(s, type="outcome_confirmed", revision=st["revision"], **p, **ctx)
+        conv.state = copy.deepcopy(st)
+        await s.commit()  # release the SQLite write lock before the outbox opens its own session
+
+        row = await self.outbox.enqueue(
+            conv.tenant_fp, conv.awb, f"{st['ndr_id']}#r{st['revision']}", action, payload, conv.id
+        )
+        try:
+            status = await asyncio.wait_for(self.outbox.process(row.id), get_settings().writeback_wait_s)
+        except TimeoutError:
+            status = "pending"
+        except Exception:  # noqa: BLE001: never lose the customer's reply over a write-back error
+            log.exception("write-back failed awb=%s", conv.awb)
+            status = "error"
+
+        if status in ("done", "skipped"):
+            st["stage"] = "done"
+            conv.status = "resolved"
+            conv.outcome = {"action": action.value, **payload}
+            if p["kind"] == "reschedule":
+                d = responder.fmt_date(date.fromisoformat(p["date"]), L)
+                return [
+                    responder.render("done_reschedule", L, date=d, slot=responder.slot_label(p["slot"], L))
+                ]
+            if p["kind"] == "address":
+                return [responder.render("done_address", L)]
+            return [responder.render("done_rto", L, brand=st["brand"])]
+        st["stage"] = "done"
+        conv.status = "needs_human"
+        append(s, type="handoff_requested", reason=f"writeback_{status}", **ctx)
+        return [responder.render("write_pending", L)]
+
+    # --- STOP ------------------------------------------------------------------------------------------
+    async def _opt_out(self, s: AsyncSession, conv: Conversation, st: dict[str, Any]) -> list[str]:
+        ctx, phash = self._ctx(conv), st["phone_hash"]
+        q = select(OptOut.id).where(OptOut.tenant_fp == conv.tenant_fp, OptOut.phone_hash == phash)
+        if await s.scalar(q) is None:
+            s.add(OptOut(tenant_fp=conv.tenant_fp, phone_hash=phash, conversation_id=conv.id))
+        conv.status = "closed_opt_out"
+        conv.state = copy.deepcopy(st)
+        append(s, type="opt_out", **ctx)
+        out = self._send(s, conv, [responder.render("stop_ack", conv.language or "en")])
+
+        awbs = list(
+            await s.scalars(
+                select(Shipment.awb).where(Shipment.tenant_fp == conv.tenant_fp, Shipment.phone_hash == phash)
+            )
+        )
+        others = await s.scalars(
+            select(Conversation).where(
+                Conversation.tenant_fp == conv.tenant_fp,
+                Conversation.awb.in_(awbs),
+                Conversation.id != conv.id,
+                Conversation.status.not_in(CLOSED),
+            )
+        )
+        for other in others:
+            other.status = "closed_opt_out"
+            append(s, type="opt_out", via=conv.id, **self._ctx(other))
+        await s.commit()
+
+        for awb in awbs:  # the TMS opt-out is per shipment (UNVERIFIED); never a delivery outcome
+            row = await self.outbox.enqueue(conv.tenant_fp, awb, "opt-out", Action.OPT_OUT, {}, conv.id)
+            try:
+                await asyncio.wait_for(self.outbox.process(row.id), get_settings().writeback_wait_s)
+            except Exception:  # noqa: BLE001: the local opt-out already blocks messaging
+                log.exception("opt-out write-back failed awb=%s", awb)
+        return out
+
+    # --- helpers ---------------------------------------------------------------------------------------
+    def _send(self, s: AsyncSession, conv: Conversation, texts: list[str]) -> list[str]:
+        out = []
+        for raw in texts:
+            text, blocked = guards.check_outgoing(raw, conv.language or "en")
+            if blocked:
+                append(s, type="promise_blocked", **self._ctx(conv))
+            s.add(Message(conversation_id=conv.id, direction="out", sender="agent", text=text))
+            append(s, type="message_out", chars=len(text), **self._ctx(conv))
+            out.append(text)
+        return out
+
+    @staticmethod
+    def _ctx(conv: Conversation) -> dict[str, Any]:
+        return {"tenant_fp": conv.tenant_fp, "awb": conv.awb, "conversation_id": conv.id}
+
+
+_default: Orchestrator | None = None
+
+
+def get_orchestrator() -> Orchestrator:
+    global _default
+    if _default is None:
+        _default = Orchestrator(llm=get_llm())
+    return _default
