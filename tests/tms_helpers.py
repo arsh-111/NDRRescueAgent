@@ -1,5 +1,5 @@
 from app.tms.client import TMSClient
-from tests.fake_tms import FakeTMS
+from app.tms.fake import FakeTMS
 
 FAST = dict(rate_per_min=60_000, burst=50, max_attempts=5, backoff_base=0.001, backoff_cap=0.01)
 

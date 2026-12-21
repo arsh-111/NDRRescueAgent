@@ -8,6 +8,7 @@ Every applied change is appended to `self.writes`, so tests can assert "exactly 
 
 import random
 import re
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -39,25 +40,48 @@ class Tenant:
     shipments: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
-def make_events(n: int, prefix: str = "AWB") -> list[dict[str, Any]]:
-    """Dataset-shaped NDR events (see docs/data-notes.md)."""
-    return [
-        {
-            "ndr_id": f"NDR{prefix}{i:05d}",
-            "awb": f"{prefix}{i:06d}",
-            "brand": "boAt",
-            "reason_code": "CUSTOMER_NOT_REACHABLE",
-            "courier_remark": "Phone switched off, no answer at door",
-            "attempt_no": 1,
-            "attempted_at": "2026-12-13T10:57:03.180Z",
-            "payment_mode": "COD",
-            "cod_amount": 399,
-            "customer": {"name": "Test Customer", "phone": "9000000000", "preferred_language": None},
-            "address": {"line1": "108, Civil Lines", "city": "Mumbai", "pincode": "400013"},
-            "items": [{"sku": "SKU1", "name": "Kurta", "qty": 1}],
-        }
-        for i in range(n)
-    ]
+FAKE_KEY_PREFIX = "sk_fake_"
+
+REMARKS = {
+    "CUSTOMER_NOT_REACHABLE": "Phone switched off, no answer at door",
+    "FUTURE_DELIVERY_REQUESTED": "Customer asked to come later",
+    "ADDRESS_ISSUE": "Address incomplete, house number missing",
+    "CUSTOMER_REFUSED": "Refused at door",
+    "COD_NOT_READY": "Customer did not have cash",
+}
+
+
+def make_event(
+    awb: str,
+    reason: str = "CUSTOMER_NOT_REACHABLE",
+    *,
+    lang: str | None = None,
+    city: str = "Mumbai",
+    pincode: str = "400013",
+    phone: str = "9000000000",
+    brand: str = "boAt",
+) -> dict[str, Any]:
+    """One dataset-shaped NDR event (see docs/data-notes.md)."""
+    return {
+        "ndr_id": f"NDR-{awb}",
+        "awb": awb,
+        "brand": brand,
+        "reason_code": reason,
+        "courier_remark": REMARKS.get(reason, ""),
+        "attempt_no": 1,
+        "attempted_at": "2026-12-13T10:57:03.180Z",
+        "payment_mode": "COD",
+        "cod_amount": 399,
+        "customer": {"name": "Kavya Sharma", "phone": phone, "preferred_language": lang},
+        "address": {"line1": "108, Civil Lines", "city": city, "pincode": pincode},
+        "items": [{"sku": "SKU1", "name": "Kurta", "qty": 1}],
+    }
+
+
+def make_events(n: int, prefix: str = "AWB", mixed: bool = False) -> list[dict[str, Any]]:
+    """n events; mixed=True cycles through all reason codes, else all CUSTOMER_NOT_REACHABLE."""
+    reasons = list(REMARKS) if mixed else ["CUSTOMER_NOT_REACHABLE"]
+    return [make_event(f"{prefix}{i:06d}", reasons[i % len(reasons)], phone=f"9{i:09d}") for i in range(n)]
 
 
 def _route(template: str) -> re.Pattern[str]:
@@ -97,6 +121,11 @@ class FakeTMS:
             }
         self.tenants[api_key] = t
 
+    def create_tenant(self, events: list[dict[str, Any]]) -> str:
+        key = f"{FAKE_KEY_PREFIX}{secrets.token_hex(8)}"
+        self.add_tenant(key, events)
+        return key
+
     def inject(self, kind: str, times: int = 1, on: str = "any", retry_after: float | None = None) -> None:
         assert kind in FAULTS
         self.faults.extend(Fault(kind, on, retry_after) for _ in range(times))
@@ -123,8 +152,7 @@ class FakeTMS:
         self.requests.append(request)
         path = request.url.path
         if request.method == "POST" and path == schema.CREATE_TENANT_PATH:
-            key = f"sk_fake_{len(self.tenants) + 1}"
-            self.add_tenant(key, make_events(120, prefix=f"T{len(self.tenants)}"))
+            key = self.create_tenant(make_events(120, prefix=f"T{len(self.tenants)}", mixed=True))
             return httpx.Response(201, json={schema.TENANT_KEY_FIELD: key})
 
         api_key = request.headers.get(schema.AUTH_HEADER, "")
@@ -162,9 +190,12 @@ class FakeTMS:
         if path == schema.NDR_EVENTS_PATH:
             page = int(request.url.params.get("page", 1))
             size = int(request.url.params.get("page_size", schema.PAGE_SIZE))
-            chunk = tenant.events[(page - 1) * size : page * size]
+            events = tenant.events
+            if awb := request.url.params.get("awb"):
+                events = [e for e in events if e["awb"] == awb]
+            chunk = events[(page - 1) * size : page * size]
             return httpx.Response(
-                200, json={"data": chunk, "page": page, "has_more": page * size < len(tenant.events)}
+                200, json={"data": chunk, "page": page, "has_more": page * size < len(events)}
             )
         if m := SHIPMENT_RE.match(path):
             shp = tenant.shipments.get(m["awb"])
@@ -209,3 +240,14 @@ class FakeTMS:
 
 def _not_found() -> httpx.Response:
     return httpx.Response(404, json={"error": {"code": "NOT_FOUND"}})
+
+
+_shared: FakeTMS | None = None
+
+
+def shared_fake() -> FakeTMS:
+    """The one FakeTMS served at /fake-tms and used for "sk_fake_" keys when FAKE_TMS_ENABLED."""
+    global _shared
+    if _shared is None:
+        _shared = FakeTMS()
+    return _shared

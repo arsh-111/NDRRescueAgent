@@ -28,7 +28,7 @@ from app.writeback.outbox import Outbox  # noqa: E402
 async def main(use_fake: bool, max_pages: int) -> None:
     transport = None
     if use_fake:
-        from tests.fake_tms import FakeTMS
+        from app.tms.fake import FakeTMS
 
         fake = FakeTMS()
         transport = fake.transport()

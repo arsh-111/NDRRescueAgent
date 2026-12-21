@@ -15,6 +15,7 @@ import httpx
 
 from app.config import get_settings
 from app.tms import schema
+from app.tms.fake import FAKE_KEY_PREFIX, shared_fake
 from app.tms.models import Action, NdrEvent, ShipmentState
 from app.tms.ratelimit import limiter_for
 from app.tms.tenancy import fingerprint
@@ -58,6 +59,10 @@ class TMSClient:
         page_cap: int | None = None,
     ):
         s = get_settings()
+        if transport is None and s.fake_tms_enabled and api_key.startswith(FAKE_KEY_PREFIX):
+            # Demo/test tenants live in the in-process FakeTMS; the real 30/min limit doesn't apply to it.
+            transport, base_url = shared_fake().transport(), "http://fake-tms"
+            rate_per_min, burst = rate_per_min or 60_000, burst or 100
         self.fp = fingerprint(api_key)
         self.max_attempts = max_attempts or s.tms_max_attempts
         self.backoff_base = backoff_base or s.tms_backoff_base_s
@@ -134,6 +139,15 @@ class TMSClient:
             page = schema.next_page(body, page)
         if page is not None:
             log.warning("tms pagination hit page cap=%d tenant=%s", self.page_cap, self.fp)
+
+    async def find_ndr(self, awb: str) -> NdrEvent | None:
+        """Latest NDR event for an AWB: filtered query first, then a capped scan of the feed."""
+        body = await self.request("GET", schema.NDR_EVENTS_PATH, params=schema.ndr_lookup_params(awb))
+        hits = [e for e in map(schema.parse_ndr_event, schema.page_items(body)) if e.awb == awb]
+        if not hits:  # the filter may not exist on the real TMS (UNVERIFIED): fall back to scanning
+            async for _, events in self.iter_ndr_pages():
+                hits += [e for e in events if e.awb == awb]
+        return max(hits, key=lambda e: (e.attempt_no, e.attempted_at)) if hits else None
 
     # --- writes (single attempt; see outbox) ---
     async def write(self, action: Action, awb: str, payload: dict[str, Any], idempotency_key: str) -> None:

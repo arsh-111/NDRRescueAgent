@@ -3,7 +3,7 @@
 Status 2026-12-21: the sandbox host is NXDOMAIN, so nothing here was probed. Every item is tagged:
   UNVERIFIED (call)  = stated in the kick-off call / pack README, exact spelling unknown
   UNVERIFIED (guess) = our invention to make the client work; expect to change
-When the sandbox is back: probe, fix this file, update docs/tms-api.md. tests/fake_tms.py takes its paths and
+When the sandbox is back: probe, fix this file, update docs/tms-api.md. app/tms/fake.py takes its paths and
 headers from here but holds its own copy of the body shapes, so fix those in the same change.
 """
 
@@ -32,6 +32,10 @@ PAGE_SIZE = 50  # UNVERIFIED (call): "paginated, fifty per page"
 
 def page_params(page: int) -> dict[str, Any]:
     return {"page": page, "page_size": PAGE_SIZE}  # UNVERIFIED (guess): page-number style vs cursor
+
+
+def ndr_lookup_params(awb: str) -> dict[str, Any]:
+    return {"awb": awb, "page": 1, "page_size": PAGE_SIZE}  # UNVERIFIED (guess): feed filter by AWB
 
 
 def page_items(body: dict[str, Any]) -> list[dict[str, Any]]:

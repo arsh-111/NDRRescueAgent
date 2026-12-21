@@ -5,9 +5,9 @@ import pytest
 
 from app.tms import schema
 from app.tms.client import TMSError, create_tenant
+from app.tms.fake import FakeTMS, make_events
 from app.tms.models import Action
 from app.tms.ratelimit import reset_limiters
-from tests.fake_tms import FakeTMS, make_events
 from tests.tms_helpers import client_for
 
 KEY = "sk_test_alpha"
