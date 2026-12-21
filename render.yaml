@@ -1,0 +1,20 @@
+# Render blueprint: New + > Blueprint > pick this repo.
+services:
+  - type: web
+    name: ndr-rescue-agent
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: EVAL_HOOKS_ENABLED
+        value: "true"
+      - key: FAKE_TMS_ENABLED          # serves /fake-tms and routes sk_fake_ keys to it (demo + remote tests)
+        value: "true"
+      - key: TMS_BASE_URL              # graders' / real TMS; their keys go here
+        value: https://d1koyi9gmfyw6w.cloudfront.net
+      - key: DATABASE_URL              # free plan: ephemeral SQLite; switch to Render Postgres (postgresql+asyncpg://...) later
+        value: sqlite+aiosqlite:////tmp/ndr.db
+      - key: LLM_PROVIDER              # "anthropic" + ANTHROPIC_API_KEY to enable the LLM NLU overlay
+        value: none
+      - key: ANTHROPIC_API_KEY
+        sync: false

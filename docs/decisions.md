@@ -25,3 +25,23 @@ Short entries: decision, alternatives, why.
 ## 2026-12-21: Outbox keeps the API key in memory, not in the DB
 - **Decision:** outbox rows hold `tenant_fp` only; the worker looks up the key in an in-memory registry filled when a tenant is first seen (env key at startup, eval key on each request).
 - **Trade-off:** after a restart, rows for an eval tenant wait until that tenant calls again. Avoids storing third-party secrets at rest.
+
+## 2026-12-21: Small, cheap model for NLU, rules as the floor
+- **Decision:** rule-based NLU always runs and owns safety flags; optional Claude Haiku 5.5 (`claude-haiku-5-5`, $0.10/$0.50 per MTok, effort `low`) overlays slots on the PII-masked text.
+- **Why:** CLAUDE.md asks for a small, cheap model; the eval must run without a key; rules hit 232/233 on the labelled first turns.
+
+## 2026-12-21: `sk_fake_` keys route to an in-process FakeTMS when `FAKE_TMS_ENABLED`
+- **Why:** one deployment serves graders (real TMS URL, their keys) and our remote conversation tests (fake keys) at the same time.
+
+## 2026-12-21: Sunday request → propose Monday in the confirmation
+- **Why:** keeps turn count (no extra question) and the customer still confirms explicitly. Too-far dates (>3 days) are re-asked.
+
+## 2026-12-21: Change of mind after a write = new idempotency episode (`<ndr_id>#r<n>`)
+- **Why:** the outbox key must differ for a genuinely new instruction; read-before-write still skips it if the TMS already shows it. RTO over an applied reschedule is blocked and handed to ops.
+- **Risk (UNVERIFIED #24):** assumes a second reschedule replaces the first in the TMS rather than adding a booking.
+
+## 2026-12-21: Address flow writes the address only (no slot question)
+- **Why:** labelled data resolves address issues in one confirmation; the courier re-attempts on the next run.
+
+## 2026-12-21: Opt-out stored as `sha256(tenant|phone)`
+- **Why:** blocks every shipment to that number without storing the number in another table.
