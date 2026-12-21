@@ -66,6 +66,7 @@ rewrites `postgres://` to `postgresql+psycopg://`, and the container runs `alemb
 (verified locally against `postgres:16-alpine`). Set `TMS_API_KEY` (our tenant, for the poller/webhook) and
 `ANTHROPIC_API_KEY` in the dashboard; both are `sync: false`. Render sets `RENDER_EXTERNAL_URL`, which is used to
 register the TMS webhook at startup.
+
 1. Push to GitHub; CI (`.github/workflows/ci.yml`) runs ruff, mypy, pytest and a docker build + healthz smoke.
 2. Render: **New + → Blueprint →** pick the repo (`render.yaml`). Health check: `/healthz`.
-3. Free plan uses ephemeral SQLite (state resets on redeploy); attach Postgres for persistence.
+3. State lives in the blueprint's Postgres. Render's free Postgres expires after 30 days; upgrade it before any real pilot.
