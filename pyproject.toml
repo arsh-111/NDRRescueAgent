@@ -13,6 +13,7 @@ dependencies = [
     "aiosqlite>=0.20",
     "asyncpg>=0.29",
     "alembic>=1.13",
+    "anthropic>=1.0",
 ]
 
 [dependency-groups]
@@ -41,6 +42,12 @@ extend-exclude = ["migrations/versions", "web"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# multilingual reply templates and scripted test conversations read better unwrapped
+"app/agent/responder.py" = ["E501"]
+"app/agent/guards.py" = ["E501"]
+"tests/*" = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends"]
