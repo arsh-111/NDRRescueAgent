@@ -7,14 +7,36 @@ from app.agent.language import detect
 
 
 @pytest.mark.parametrize(
-    "text", ["STOP", "stop", " Stop ", "stop.", "STOP!", "स्टॉप", "ஸ்டாப்", "unsubscribe", "UNSUBSCRIBE."]
+    "text",
+    [
+        "STOP",
+        "stop",
+        " Stop ",
+        "stop.",
+        "STOP!",
+        "स्टॉप",
+        "ஸ்டாப்",
+        "unsubscribe",
+        "UNSUBSCRIBE.",
+        "stop bhejna band karo",
+        "Please stop sending me messages",
+        "don't message me again",
+        "मैसेज मत भेजो",
+        "செய்தி அனுப்ப வேண்டாம்",
+    ],
 )
 def test_stop_variants(text):
     assert guards.is_stop(text)
 
 
 @pytest.mark.parametrize(
-    "text", ["stop wasting my time", "please don't stop the delivery", "bus stop ke paas"]
+    "text",
+    [
+        "stop wasting my time",
+        "please don't stop the delivery",
+        "bus stop ke paas",
+        "Stop calling me names, idiot",
+    ],
 )
 def test_not_stop(text):
     assert not guards.is_stop(text)

@@ -45,3 +45,17 @@ Short entries: decision, alternatives, why.
 
 ## 2026-12-21: Opt-out stored as `sha256(tenant|phone)`
 - **Why:** blocks every shipment to that number without storing the number in another table.
+
+## 2026-12-21 (session 3b, after probing the real sandbox)
+
+- **Verify-after-write uses a tag in the TMS timeline.** We put `ndr-agent:<12 hex of the idempotency key>` in the reattempt `note` and the RTO `reason`; the TMS echoes them into the shipment timeline, so after a lost response we can tell OUR write landed even if someone else changed the state. State comparison stays as the fallback (address, prepaid and opt-out carry no free-text field). *Alternative:* timestamps (clock skew), or state only (can't tell our write from another).
+- **Our outbox is the only RTO-over-reattempt guard.** The sandbox accepts RTO over a scheduled reattempt and a reattempt after RTO. Conflicts are keyed on `status`, not `next_attempt` (which survives an RTO).
+- **Address writes always send `city`**: the TMS silently keeps the old city otherwise. The city comes from the pincode prefix when we know it, else from the NDR.
+- **Address flow writes the address only**, as before. Probing showed the NDR stays `open` after an address write and no reattempt is scheduled; the courier's next run picks it up. If ops want a slot too, it's one more turn (open question for Dellivery).
+- **Poller walks the feed backwards from the last page**, because the default feed is open-only and pages shift as NDRs close. Dedupe is on `ndr_id`, shared by poller, webhook and eval hooks. No stored checkpoint.
+- **Webhook = trigger only.** We take the AWB and re-read the NDR with our own key; the payload is unobserved and the URL is not secret.
+- **Flows for every reason code:** COD → prepaid switch or later slot; refused → re-attempt, prepaid (brand permitting) or RTO; "not ordered" (courier remark) → light check, RTO if they insist, reattempt if a family member ordered. Unknown codes still hand off.
+- **`no_promise` reply = decline + offer a re-attempt or a return**, and nothing else that turn (the reply is itself the question). **Abuse close offers the ops contact** (`OPS_CONTACT`, overridable per brand).
+- **STOP also matches explicit "stop messaging me" phrases** in all four languages (gold CONV242 "stop bhejna band karo"). Bare "stop …" is still not an opt-out ("stop wasting my time" is abuse).
+- **Reminder:** one reminder after `REMINDER_AFTER_MINUTES` of silence; if the customer is still silent one window after our last message, `needs_human`. Never a second reminder, never an outcome write.
+- **Risk to decide:** `POST /v1/sandbox/ndr` gives every created NDR the same phone number. Our opt-out is per phone per tenant (as asked), so after one STOP every later sandbox NDR on that key starts silent (`[]` greeting). If graders reuse one key across tests, a STOP test would silence later tests.

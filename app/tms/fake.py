@@ -63,6 +63,7 @@ def make_event(
     pincode: str = "400013",
     phone: str = "9000000000",
     brand: str = "boAt",
+    remark: str | None = None,
 ) -> dict[str, Any]:
     """One dataset-shaped NDR event (see docs/data-notes.md)."""
     return {
@@ -70,7 +71,7 @@ def make_event(
         "awb": awb,
         "brand": brand,
         "reason_code": reason,
-        "courier_remark": REMARKS.get(reason, ""),
+        "courier_remark": remark if remark is not None else REMARKS.get(reason, ""),
         "attempt_no": 1,
         "attempted_at": "2026-12-13T10:57:03.180Z",
         "payment_mode": "COD",

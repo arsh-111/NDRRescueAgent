@@ -1,4 +1,7 @@
+import asyncio
+import contextlib
 import logging
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -6,16 +9,47 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.agent.guards import install_log_masking
+from app.agent.orchestrator import get_orchestrator
 from app.config import get_settings
 from app.eval_hooks.routes import router as eval_router
+from app.tms import poller
 from app.tms.fake_routes import router as fake_tms_router
 
 logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 install_log_masking()
 
-app = FastAPI(title="Dellivery NDR Rescue Agent")
+log = logging.getLogger("app")
+
+
+async def reminders_forever() -> None:
+    while True:
+        try:
+            counts = await get_orchestrator().tick()
+            if any(counts.values()):
+                log.info("reminder tick %s", counts)
+        except Exception:  # noqa: BLE001 (keep the scheduler alive)
+            log.exception("reminder tick crashed")
+        await asyncio.sleep(get_settings().reminder_check_s)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    s = get_settings()
+    tasks = [asyncio.create_task(reminders_forever())]
+    if s.tms_api_key:
+        if s.poller_enabled:
+            tasks.append(asyncio.create_task(poller.poll_forever()))
+        if poller.public_url():
+            tasks.append(asyncio.create_task(poller.register_webhook()))
+    yield
+    for t in tasks:
+        t.cancel()
+
+
+app = FastAPI(title="Dellivery NDR Rescue Agent", lifespan=lifespan)
 app.include_router(eval_router)
 app.include_router(fake_tms_router)
+app.include_router(poller.router)
 
 
 @app.get("/healthz")

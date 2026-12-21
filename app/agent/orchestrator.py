@@ -11,7 +11,7 @@ import hashlib
 import logging
 import re
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -27,8 +27,9 @@ from app.agent.validators import (
     now_ist,
     pincode_matches_city,
 )
+from app.brands import config as brands
 from app.config import get_settings
-from app.db.models import Conversation, Message, NdrEvent, OptOut, Shipment
+from app.db.models import Conversation, Message, NdrEvent, OptOut, Shipment, utcnow
 from app.db.session import SessionLocal
 from app.llm.base import LLMClient, get_llm
 from app.timeline.service import append
@@ -41,6 +42,10 @@ from app.writeback.outbox import Outbox
 log = logging.getLogger("app.agent")
 
 CLOSED = {"closed_opt_out", "closed_abuse"}
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)  # SQLite hands datetimes back naive
 
 
 def phone_hash(tenant_fp: str, phone: str) -> str:
@@ -101,6 +106,13 @@ class Orchestrator:
             if flow == flows.ADDRESS:
                 problem = responder.ADDRESS_PROBLEM.get(st["remark"] or "", responder.ADDRESS_PROBLEM_DEFAULT)
                 text = responder.render("greet_address", lang, problem=problem[lang], **values)
+            elif flow == flows.COD:
+                text = responder.render("greet_cod", lang, amount=str(ndr.cod_amount or ""), **values)
+            elif flow == flows.REFUSED:
+                opt = responder.render("prepaid_option", lang) if self._prepaid_ok(st) else ""
+                text = responder.render("greet_refused", lang, prepaid_option=opt, **values)
+            elif flow == flows.NOT_ORDERED:
+                text = responder.render("greet_not_ordered", lang, **values)
             elif flow == flows.RESCHEDULE:
                 text = responder.render("greet_reschedule", lang, **values)
             else:
@@ -134,6 +146,52 @@ class Orchestrator:
                 )
             )
             append(s, type="ndr_received", tenant_fp=tenant_fp, awb=ndr.awb, reason_code=ndr.reason_code)
+
+    async def ingest(self, tenant_fp: str, ndr: TmsNdr) -> str | None:
+        """Poller / webhook entry: one conversation per NDR episode, deduped on ndr_id across both sources."""
+        async with self._locks.setdefault(f"ingest:{tenant_fp}", asyncio.Lock()):
+            async with self.sessions() as s:
+                q = select(NdrEvent.id).where(NdrEvent.tenant_fp == tenant_fp, NdrEvent.ndr_id == ndr.ndr_id)
+                if await s.scalar(q):
+                    return None
+            cid, _ = await self.start(tenant_fp, ndr)
+            return cid
+
+    # --- reminders -------------------------------------------------------------------------------------
+    async def tick(self, now: datetime | None = None) -> dict[str, int]:
+        """One reminder after REMINDER_AFTER_MINUTES of customer silence; never a second one. Still silent one
+        window after our last message -> needs_human (hand to the desk; never auto-RTO)."""
+        now = now or utcnow()
+        window = timedelta(minutes=get_settings().reminder_after_minutes)
+        counts = {"reminded": 0, "handed_off": 0}
+        async with self.sessions() as s:
+            q = select(Conversation).where(Conversation.status == "open", Conversation.taken_over.is_(False))
+            for conv in list(await s.scalars(q)):
+                last = (
+                    await s.execute(
+                        select(Message.direction, Message.created_at)
+                        .where(Message.conversation_id == conv.id)
+                        .order_by(Message.id.desc())
+                        .limit(1)
+                    )
+                ).first()
+                if last is None or last.direction != "out" or now - _aware(last.created_at) < window:
+                    continue  # the customer spoke last, or it's too soon
+                ctx, st = self._ctx(conv), conv.state
+                if conv.reminder_sent_at is None:
+                    conv.reminder_sent_at = now
+                    append(s, type="reminder_sent", **ctx)
+                    text = responder.render(
+                        "reminder", conv.language or "en", name=st["name"], brand=st["brand"]
+                    )
+                    self._send(s, conv, [text])
+                    counts["reminded"] += 1
+                else:
+                    conv.status = "needs_human"
+                    append(s, type="handoff_requested", reason="no_reply_after_reminder", **ctx)
+                    counts["handed_off"] += 1
+            await s.commit()
+        return counts
 
     # --- one customer message --------------------------------------------------------------------------
     async def handle(self, conversation_id: str, text: str) -> list[str]:
@@ -189,7 +247,7 @@ class Orchestrator:
         if nlu.abuse:
             conv.status = "closed_abuse"
             append(s, type="closed_abuse", **ctx)
-            return [responder.render("abuse_close", L, brand=brand)]
+            return [responder.render("abuse_close", L, contact=brands.brand(brand).contact)]
         if st["flow"] == flows.HANDOFF or nlu.wants_human:
             first = not st.get("handoff")
             st["handoff"] = True
@@ -203,7 +261,7 @@ class Orchestrator:
         pre: list[str] = []
         if nlu.promise_ask:
             append(s, type="promise_ask_declined", **ctx)
-            pre.append(responder.render("no_promise", L, brand=brand))
+            pre.append(responder.render("no_promise", L, brand=brand, contact=brands.brand(brand).contact))
 
         relevant = self._relevant_slots(st, nlu)
         if st["stage"] == "done":
@@ -230,6 +288,10 @@ class Orchestrator:
 
         if nlu.decline:
             return pre + self._propose(s, conv, st, {"kind": "rto"})
+        if nlu.prepaid and self._prepaid_ok(st) and not (nlu.date or nlu.slot):
+            return pre + self._propose(s, conv, st, {"kind": "prepaid"})
+        if pre and not relevant:
+            return pre  # the no-promise reply already offers a re-attempt or a return
         sl = st["slots"]
         if (
             nlu.deny
@@ -245,13 +307,17 @@ class Orchestrator:
 
     # --- slot handling ---------------------------------------------------------------------------------
     def _relevant_slots(self, st: dict[str, Any], nlu: Nlu) -> bool:
-        if st["flow"] == flows.RESCHEDULE:
-            return bool(nlu.date or nlu.slot)
+        if flows.collects_date(st["flow"]):
+            return bool(nlu.date or nlu.slot or (nlu.prepaid and self._prepaid_ok(st)))
         return bool(nlu.line1 or nlu.landmark or nlu.pincode)
+
+    @staticmethod
+    def _prepaid_ok(st: dict[str, Any]) -> bool:
+        return st["flow"] in flows.PREPAID_FLOWS and brands.brand(st["brand"]).allow_prepaid
 
     def _merge(self, st: dict[str, Any], nlu: Nlu) -> None:
         sl = st["slots"]
-        if st["flow"] == flows.RESCHEDULE:
+        if flows.collects_date(st["flow"]):
             sl["date"] = nlu.date or sl.get("date")
             sl["slot"] = nlu.slot or sl.get("slot")
             return
@@ -272,7 +338,7 @@ class Orchestrator:
     ) -> str:
         """Next question, or a proposal (moves to confirm). quiet=True: only return the pending question."""
         L, sl = conv.language or "en", st["slots"]
-        if st["flow"] == flows.RESCHEDULE:
+        if flows.collects_date(st["flow"]):
             d, slot = sl.get("date"), sl.get("slot")
             if d and slot and not quiet:
                 problem, suggestion = check_reattempt(date.fromisoformat(d), slot, now_ist())
@@ -346,6 +412,8 @@ class Orchestrator:
             return responder.render(
                 "confirm_address", L, **{k: p[k] for k in ("line1", "landmark", "pincode")}
             )
+        if p["kind"] == "prepaid":
+            return responder.render("confirm_prepaid", L)
         return responder.render("confirm_rto", L, brand=st["brand"])
 
     def _unclear(self, st: dict[str, Any], L: str, repeat: str) -> list[str]:
@@ -365,8 +433,11 @@ class Orchestrator:
             city = city_for_pincode(p["pincode"]) or st["city"]  # TMS keeps the OLD city if we omit it
             payload = {**{k: p[k] for k in ("line1", "landmark", "pincode")}, "city": city}
             action = Action.ADDRESS_UPDATE
+        elif p["kind"] == "prepaid":
+            action, payload = Action.PREPAID_SWITCH, {"mode": "prepaid"}
         else:
-            action, payload = Action.RTO, {}
+            reason = "not_ordered" if st["flow"] == flows.NOT_ORDERED else "customer_declined"
+            action, payload = Action.RTO, {"reason": reason}
         append(s, type="outcome_confirmed", revision=st["revision"], **p, **ctx)
         conv.state = copy.deepcopy(st)
         await s.commit()  # release the SQLite write lock before the outbox opens its own session
@@ -393,6 +464,8 @@ class Orchestrator:
                 ]
             if p["kind"] == "address":
                 return [responder.render("done_address", L)]
+            if p["kind"] == "prepaid":
+                return [responder.render("done_prepaid", L)]
             return [responder.render("done_rto", L, brand=st["brand"])]
         st["stage"] = "done"
         conv.status = "needs_human"

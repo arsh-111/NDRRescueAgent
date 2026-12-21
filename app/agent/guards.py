@@ -7,9 +7,19 @@ import re
 STOP_WORDS = {"stop", "unsubscribe", "स्टॉप", "ஸ்டாப்"}
 
 
+# Explicit "stop messaging me" phrases. Not bare "stop ...": "stop wasting my time" is abuse, not an opt-out.
+STOP_PHRASES = re.compile(
+    r"\b(stop (sending|messaging|texting|these messages|the messages)|unsubscribe me|"
+    r"(do not|don'?t) (message|text) me|stop bhejna|bhejna band|messages? (band|mat bhejo)|msg mat bhejo)\b|"
+    r"(मैसेज|संदेश) (मत भेजो|मत भेजिए|बंद करो|बंद कीजिए)|(மெசேஜ்|செய்தி) அனுப்ப வேண்டாம்",
+    re.IGNORECASE,
+)
+
+
 def is_stop(text: str) -> bool:
-    """Exact opt-out keyword only, so "stop wasting my time" is abuse, not an opt-out."""
-    return text.strip().lower().strip(" .!?।\"'") in STOP_WORDS
+    """Opt-out keyword (exact, after trimming punctuation) or an explicit "stop messaging me" phrase."""
+    t = text.strip().lower().strip(" .!?।\"'")
+    return t in STOP_WORDS or bool(STOP_PHRASES.search(t))
 
 
 # --- inbound classification -------------------------------------------------------------------------

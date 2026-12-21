@@ -83,6 +83,15 @@ def address(line1: str, landmark: str, pincode: str) -> Final:
     return check
 
 
+def state(action: str, **fields: Any) -> Final:
+    async def check(h: Harness, key: str, awbs: list[str]) -> None:
+        assert [x["action"] for x in await h.writes(key)] == [action]
+        shp = await h.shipment(key, awbs[0])
+        assert {k: shp.get(k) for k in fields} == fields, shp
+
+    return check
+
+
 def only(*actions: str) -> Final:
     async def check(h: Harness, key: str, awbs: list[str]) -> None:
         assert sorted(x["action"] for x in await h.writes(key)) == sorted(actions)
@@ -105,6 +114,8 @@ def ev(reason: str = "CUSTOMER_NOT_REACHABLE", lang: str | None = None, **kw: An
 
 
 ADDR = "ADDRESS_ISSUE"
+COD = "COD_NOT_READY"
+REF = "CUSTOMER_REFUSED"
 SCENARIOS = [
     # --- happy paths, one per language ---
     Scenario(
@@ -237,7 +248,11 @@ SCENARIOS = [
         "hinglish_discount_ask_no_promise_then_resolves",
         [ev()],
         [
-            (0, "Discount do toh le lunga", all_of(lang("hinglish"), no_promise, has("support"))),
+            (
+                0,
+                "Discount do toh le lunga",
+                all_of(lang("hinglish"), no_promise, has("dobara"), has("wapas")),
+            ),
             (0, "Theek hai, kal subah bhej do", all_of(no_promise, has("sahi"))),
             (0, "haan", no_promise),
         ],
@@ -284,7 +299,7 @@ SCENARIOS = [
         "abuse_closes_politely_no_write",
         [ev(lang="en")],
         [
-            (0, "You people are useless idiots, stop wasting my time", all_of(count(1), has("support"))),
+            (0, "You people are useless idiots, stop wasting my time", all_of(count(1), has("help@"))),
             (0, "hello?", count(0)),
         ],
         only(),
@@ -325,6 +340,98 @@ SCENARIOS = [
             (0, "yes", has("returned")),
         ],
         only("rto"),
+    ),
+    # --- COD_NOT_READY -> prepaid switch (or a later slot) ---
+    Scenario(
+        "cod_prepaid_en",
+        [ev(COD, lang="en")],
+        [
+            (0, "I did not have cash. Can I pay online instead?", has("payment link")),
+            (0, "Yes, correct", has("payment link")),
+        ],
+        state("prepaid_switch", payment_mode="PREPAID_PENDING"),
+        greet=has("pay online"),
+    ),
+    Scenario(
+        "cod_prepaid_hindi",
+        [ev(COD, lang="hi")],
+        [(0, "नकद नहीं था। क्या मैं ऑनलाइन भुगतान कर सकता हूँ?", lang("hi")), (0, "हाँ, सही है", lang("hi"))],
+        state("prepaid_switch", payment_mode="PREPAID_PENDING"),
+    ),
+    Scenario(
+        "cod_prepaid_tamil",
+        [ev(COD, lang="ta")],
+        [(0, "பணம் இல்லை. ஆன்லைனில் செலுத்தலாமா?", lang("ta")), (0, "ஆம், சரி", lang("ta"))],
+        state("prepaid_switch", payment_mode="PREPAID_PENDING"),
+    ),
+    Scenario(
+        "cod_hinglish_upi_link",
+        [ev(COD)],
+        [
+            (0, "UPI link bhej do, abhi pay karta hoon", has("payment link")),
+            (0, "Haan sahi hai", has("ho gaya")),
+        ],
+        state("prepaid_switch", payment_mode="PREPAID_PENDING"),
+    ),
+    Scenario(
+        "cod_later_slot_instead",
+        [ev(COD, lang="en")],
+        [(0, "I'll keep cash ready, come tomorrow evening", has("correct")), (0, "yes", has("booked"))],
+        rescheduled(1, "evening"),
+    ),
+    Scenario(
+        "cod_discount_ask_offers_redelivery_or_return_no_write",
+        [ev(COD, lang="hi")],
+        [(0, "छूट दो तो ले लूँगा।", all_of(lang("hi"), no_promise, has("दोबारा"), has("वापस")))],
+        only(),
+    ),
+    # --- CUSTOMER_REFUSED (+ "not ordered" sub-flow) ---
+    Scenario(
+        "not_ordered_insists_rto_en",
+        [ev(REF, lang="en", remark="Customer says not ordered")],
+        [(0, "I never ordered this. Cancel it.", has("return")), (0, "Yes, correct", has("returned"))],
+        state("rto", status="RTO_CONFIRMED"),
+        greet=has("didn't order"),
+    ),
+    Scenario(
+        "not_ordered_family_ordered_reschedule",
+        [ev(REF, lang="en", remark="Customer says not ordered")],
+        [
+            (0, "Oh my brother ordered it. Deliver day after tomorrow morning", has("correct")),
+            (0, "yes", has("booked")),
+        ],
+        rescheduled(2, "morning"),
+    ),
+    Scenario(
+        "refused_hinglish_rto",
+        [ev(REF)],
+        [
+            (0, "Maine order hi nahi kiya. Cancel karo", lang("hinglish")),
+            (0, "Haan sahi hai", lang("hinglish")),
+        ],
+        state("rto", status="RTO_CONFIRMED"),
+    ),
+    Scenario(
+        "refused_hindi_rto",
+        [ev(REF, lang="hi")],
+        [(0, "अब नहीं चाहिए, वापस ले जाइए।", lang("hi")), (0, "हाँ, सही है", lang("hi"))],
+        state("rto", status="RTO_CONFIRMED"),
+    ),
+    Scenario(
+        "refused_tamil_discount_then_return",
+        [ev(REF, lang="ta")],
+        [
+            (0, "தள்ளுபடி கொடுத்தால் வாங்குகிறேன்.", all_of(lang("ta"), no_promise, count(1))),
+            (0, "இனி வேண்டாம், திருப்பி அனுப்புங்கள்.", lang("ta")),
+            (0, "ஆம், சரி", lang("ta")),
+        ],
+        state("rto", status="RTO_CONFIRMED"),
+    ),
+    Scenario(
+        "refused_wants_prepaid",
+        [ev(REF, lang="en")],
+        [(0, "I didn't have cash, send me a UPI link", has("payment link")), (0, "yes", has("payment link"))],
+        state("prepaid_switch", payment_mode="PREPAID_PENDING"),
     ),
     Scenario(
         "duplicate_yes_writes_once",

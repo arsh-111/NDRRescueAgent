@@ -25,6 +25,7 @@ class Nlu(BaseModel):
     affirm: bool = False
     deny: bool = False
     decline: bool = False  # doesn't want the shipment / cancel / return it
+    prepaid: bool = False  # wants to pay online instead of cash (payment link)
     promise_ask: bool = False
     abuse: bool = False
     off_topic: bool = False
@@ -58,8 +59,16 @@ DECLINE = R(
     "take it back|"
     "never ordered|did not order|didn't order|not ordered|not my order|"
     "nahi chahiye|nahin chahiye|nai chahiye|mat bhejo|wapas le jao|wapas bhej do|cancel karo|order nahi kiya|"
+    "order hi nahi kiya|maine order nahi|"
     "नहीं चाहिए|वापस ले|रद्द|ऑर्डर नहीं किया|"
     "வேண்டாம்|ரத்து|ஆர்டர் செய்யவில்லை|திருப்பி அனுப்பு|vendam"
+)
+PREPAID = R(
+    "pay online|online pay|online payment|pay now|pay karta|pay kar|payment link|pay link|upi|gpay|"
+    "google pay|"
+    "phonepe|paytm|prepaid|card se|"
+    "ऑनलाइन|यूपीआई|पेमेंट लिंक|"
+    "ஆன்லைன|யுபிஐ|பேமெண்ட் லிங்க"
 )
 OFF_TOPIC = R(
     "match|cricket|score|weather|movie|film|joke|news|politics|ipl|song|recipe|"
@@ -192,6 +201,7 @@ def rules_nlu(text: str, expect_address: bool = False, now: datetime | None = No
         promise_ask=guards.asks_for_promise(text),
         decline=bool(DECLINE.search(text)),
         wants_human=bool(HUMAN.search(text)),
+        prepaid=bool(PREPAID.search(text)),
     )
     n.deny = bool(DENY.search(text)) and not n.decline
     n.affirm = bool(AFFIRM.search(text))
@@ -200,7 +210,7 @@ def rules_nlu(text: str, expect_address: bool = False, now: datetime | None = No
     n.slot = _resolve_slot(text)
     if expect_address:
         n.line1, n.landmark, n.pincode = _extract_address(text)
-    intent = n.affirm or n.deny or n.decline or n.promise_ask or n.wants_human or n.abuse
+    intent = n.affirm or n.deny or n.decline or n.promise_ask or n.wants_human or n.abuse or n.prepaid
     hard_slots = any([n.slot, n.line1, n.landmark, n.pincode])
     if OFF_TOPIC.search(text) and not (hard_slots or intent):
         n.off_topic, n.date = True, None  # "cricket score today?" is not a delivery date
@@ -214,6 +224,7 @@ class LlmNlu(BaseModel):
     affirm: bool
     deny: bool
     decline: bool
+    prepaid: bool
     promise_ask: bool
     abuse: bool
     off_topic: bool
@@ -230,6 +241,7 @@ Messages may be English, Hinglish (Roman Hindi), Hindi (Devanagari) or Tamil. Pl
 <PHONE_1>, <NAME_1> stand for hidden values: copy them verbatim into fields, never invent values.
 - affirm: says yes/correct/ok to the question asked. deny: says no/wrong.
 - decline: does not want the parcel / cancel / return it / never ordered it.
+- prepaid: wants to pay online / UPI / payment link instead of cash on delivery.
 - promise_ask: asks for refund, discount, cashback, coupon, free delivery, compensation.
 - abuse: insults or abusive language. off_topic: unrelated to the delivery. wants_human: asks for a person.
 - day_offset: days from today they want delivery (today=0, tomorrow/kal/நாளை=1, parso/day after=2), else null.
@@ -267,6 +279,7 @@ async def understand(
     merged.abuse = base.abuse or out.abuse
     merged.promise_ask = base.promise_ask or out.promise_ask
     merged.wants_human = base.wants_human or out.wants_human
+    merged.prepaid = base.prepaid or out.prepaid
     if out.day_offset is not None and 0 <= out.day_offset <= 14:
         merged.date = (now.date() + timedelta(days=out.day_offset)).isoformat()
     merged.slot = out.slot or base.slot

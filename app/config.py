@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     reminder_after_minutes: float = 30.0
     reminder_check_s: float = 30.0
 
+    # Contact offered when we close a chat (abuse) or decline a refund/discount ask; brand config overrides.
+    ops_contact: str = "help@dellivery.example"
+
     log_level: str = "INFO"
 
     @field_validator("database_url")

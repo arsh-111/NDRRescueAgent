@@ -21,7 +21,7 @@ fmt:
 	$(PY) ruff check --fix .
 
 eval:
-	uv run python eval/run_eval.py
+	$(PY) eval.run_eval
 
 web:
 	cd web && npm install && npm run build

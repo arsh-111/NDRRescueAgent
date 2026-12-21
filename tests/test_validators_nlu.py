@@ -102,6 +102,7 @@ BASE = dict(
     abuse=False,
     off_topic=False,
     wants_human=False,
+    prepaid=False,
     day_offset=None,
     slot=None,
     line1=None,
