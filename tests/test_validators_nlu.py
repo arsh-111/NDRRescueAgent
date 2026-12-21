@@ -1,0 +1,137 @@
+from datetime import date, datetime
+
+import pytest
+from pydantic import BaseModel
+
+from app.agent.nlu import rules_nlu, understand
+from app.agent.validators import IST, check_reattempt, is_valid_pincode, pincode_matches_city
+from app.llm.base import LLMError, Usage
+
+MON_10AM = datetime(2026, 12, 21, 10, 0, tzinfo=IST)  # Monday
+SAT_10AM = datetime(2026, 12, 26, 10, 0, tzinfo=IST)
+
+
+@pytest.mark.parametrize(
+    "pin,ok", [("560038", True), ("41102", False), ("012345", False), ("5600381", False), ("", False)]
+)
+def test_pincode_format(pin, ok):
+    assert is_valid_pincode(pin) is ok
+
+
+def test_pincode_city():
+    assert pincode_matches_city("400013", "Mumbai") is True
+    assert pincode_matches_city("560038", "Mumbai") is False
+    assert pincode_matches_city("560038", "Atlantis") is None
+
+
+def test_reattempt_rules():
+    assert check_reattempt(date(2026, 12, 22), "evening", MON_10AM) == (None, None)
+    assert check_reattempt(date(2026, 12, 25), "morning", MON_10AM) == ("too_far", None)
+    assert check_reattempt(date(2026, 12, 27), "morning", SAT_10AM) == ("sunday", date(2026, 12, 28))
+    assert check_reattempt(date(2026, 12, 21), "morning", MON_10AM)[0] == "slot_passed"
+    assert check_reattempt(date(2026, 12, 21), "evening", MON_10AM) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "text,offset,slot",
+    [
+        ("Main ghar pe nahi tha, parso subah theek hai", 2, "morning"),
+        ("kal shaam", 1, "evening"),
+        ("परसों शाम में आ जाइए", 2, "evening"),
+        ("நாளை மாலை வாருங்கள்", 1, "evening"),
+        ("நாளை மறுநாள் காலை", 2, "morning"),
+        ("deliver day after tomorrow in the evening please", 2, "evening"),
+        ("tomorrow at 3pm", 1, "afternoon"),
+        ("wednesday morning", 2, "morning"),
+    ],
+)
+def test_relative_dates_ist(text, offset, slot):
+    n = rules_nlu(text, now=MON_10AM)
+    assert n.date == date(2026, 12, 21 + offset).isoformat() and n.slot == slot
+
+
+def test_kal_with_past_tense_is_yesterday_not_a_date():
+    assert rules_nlu("Main kal ghar pe nahi tha", now=MON_10AM).date is None
+
+
+@pytest.mark.parametrize(
+    "text,line1,landmark,pin",
+    [
+        (
+            "The address is wrong. It is Flat 302, Shanti Apartments, Sector 21, near SBI ATM, pincode 560038",
+            "Flat 302, Shanti Apartments, Sector 21",
+            "SBI ATM",
+            "560038",
+        ),
+        (
+            "House no is missing. Full address: Flat 302, Shanti Apartments, Sector 21, landmark Government school, 40002",
+            "Flat 302, Shanti Apartments, Sector 21",
+            "Government school",
+            "40002",
+        ),
+        (
+            "Address galat hai. Flat 302, Shanti Apartments, Sector 21, Reliance Fresh ke paas, pincode 226010",
+            "Flat 302, Shanti Apartments, Sector 21",
+            "Reliance Fresh",
+            "226010",
+        ),
+    ],
+)
+def test_address_extraction(text, line1, landmark, pin):
+    n = rules_nlu(text, expect_address=True, now=MON_10AM)
+    assert (n.line1, n.landmark, n.pincode) == (line1, landmark, pin)
+
+
+# --- LLM path: masked prompt, overlay, fallback, cost ------------------------------------------------
+class FakeLLM:
+    def __init__(self, result=None, fail=False):
+        self.result, self.fail, self.prompts = result, fail, []
+
+    async def complete_json(self, schema: type[BaseModel], system, messages):
+        self.prompts.append(messages[0]["content"])
+        if self.fail:
+            raise LLMError("boom")
+        return schema.model_validate(self.result), Usage("claude-haiku-5-5", 1000, 200)
+
+
+BASE = dict(
+    affirm=False,
+    deny=False,
+    decline=False,
+    promise_ask=False,
+    abuse=False,
+    off_topic=False,
+    wants_human=False,
+    day_offset=None,
+    slot=None,
+    line1=None,
+    landmark=None,
+    pincode=None,
+)
+
+
+async def test_llm_sees_only_masked_text_and_values_are_rehydrated():
+    llm = FakeLLM({**BASE, "line1": "<NUM_1>, Shanti Apartments", "landmark": "SBI ATM", "pincode": "560038"})
+    text = "Kavya here, call 9876543210. Flat 302, Shanti Apartments, near SBI ATM, 560038"
+    n, usage = await understand(text, llm, expect_address=True, known_name="Kavya", now=MON_10AM)
+    prompt = llm.prompts[0]
+    assert "9876543210" not in prompt and "Flat 302" not in prompt and "Kavya" not in prompt
+    assert n.line1 == "Flat 302, Shanti Apartments" and n.source == "llm+rules"
+    assert usage and usage.cost_inr == pytest.approx((1000 * 0.10 + 200 * 0.50) / 1e6 * 88.0)
+
+
+async def test_llm_day_offset_resolved_by_our_clock():
+    n, _ = await understand(
+        "kal", FakeLLM({**BASE, "day_offset": 1, "slot": "evening"}), expect_address=False, now=MON_10AM
+    )
+    assert (n.date, n.slot) == ("2026-12-22", "evening")
+
+
+async def test_llm_failure_falls_back_to_rules():
+    n, usage = await understand("parso subah", FakeLLM(fail=True), expect_address=False, now=MON_10AM)
+    assert (n.date, n.slot, n.source, usage) == ("2026-12-23", "morning", "rules", None)
+
+
+async def test_safety_flags_survive_an_llm_that_misses_them():
+    n, _ = await understand("you idiots", FakeLLM(BASE), expect_address=False, now=MON_10AM)
+    assert n.abuse
