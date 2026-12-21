@@ -2,7 +2,7 @@
 
 > **Status (2026-12-21): NOT PROBED. The sandbox host does not resolve.**
 > `d1koyi9gmfyw6w.cloudfront.net` returns NXDOMAIN (SOA only, no A/AAAA/CNAME) from the local resolver, 8.8.8.8, 1.1.1.1 and an independent web fetcher. Re-checked before every Phase 2 commit; still down.
-> The client is built against the **assumed contract** below. Every wire detail lives in [`app/tms/schema.py`](../app/tms/schema.py), so reconciling is a one-file change, plus the body shapes copied in `tests/fake_tms.py`.
+> The client is built against the **assumed contract** below. Every wire detail lives in [`app/tms/schema.py`](../app/tms/schema.py), so reconciling is a one-file change, plus the body shapes copied in `app/tms/fake.py`.
 
 FakeTMS (`app/tms/fake.py`) implements exactly this contract; with `FAKE_TMS_ENABLED=true` it is also served at `/fake-tms` and `sk_fake_` keys are routed to it.
 
@@ -39,7 +39,7 @@ Legend: **call** = stated in the kick-off call / pack README (exact spelling unk
 
 ## Probe checklist (when the host is back)
 
-1. `GET /` docs → fill rows 1–22, then fix `schema.py` + `tests/fake_tms.py`.
+1. `GET /` docs → fill rows 1–24, then fix `schema.py` + `app/tms/fake.py`.
 2. Create a tenant; list page 1 and 2 of the feed; check ordering and whether new events append at the end (affects the page checkpoint).
 3. Read one shipment, reschedule it, read it again → confirm what "applied" looks like (row 7/8).
 4. Repeat the same write with the same `Idempotency-Key` → record the response.
