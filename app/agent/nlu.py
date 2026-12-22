@@ -35,6 +35,8 @@ class Nlu(BaseModel):
     wants_human: bool = False
     date: str | None = None  # ISO date, resolved in Asia/Kolkata
     slot: Slot | None = None
+    clock: str | None = None  # a clock time as written ("8 am"), so we can say when it is outside every slot
+    clock_hour: int | None = None  # 0-23
     line1: str | None = None
     landmark: str | None = None
     pincode: str | None = None  # raw digits, validated later
@@ -77,6 +79,11 @@ OFF_TOPIC = R(
     "match|cricket|score|weather|movie|film|joke|news|politics|ipl|song|recipe|"
     "मैच|मौसम|फिल्म|खबर|"
     "மேட்ச்|கிரிக்கெட்|வானிலை|படம்"
+)
+# Words that make a "?" message about the delivery, not off-topic ("can it come on the 2nd day?").
+DELIVERY_TALK = R(
+    "deliver|delivered|delivery|arrange|parcel|package|order|courier|slot|day|date|time|when|"
+    "bhej|bhejo|bhejna|kab|din|डिलीवरी|भेज|कब|दिन|டெலிவரி|எப்போது|நாள்"
 )
 HUMAN = R(
     "human|real person|talk to someone|talk to a person|customer care|executive|agent|"
@@ -211,13 +218,16 @@ def rules_nlu(text: str, expect_address: bool = False, now: datetime | None = No
     d = _resolve_date(text, now)
     n.date = d.isoformat() if d else None
     n.slot = _resolve_slot(text)
+    if m := CLOCK.search(text):
+        n.clock = m.group(0)
+        n.clock_hour = int(m.group(1)) % 12 + (12 if m.group(2).lower() == "pm" else 0)
     if expect_address:
         n.line1, n.landmark, n.pincode = _extract_address(text)
     intent = n.affirm or n.deny or n.decline or n.promise_ask or n.wants_human or n.abuse or n.prepaid
     hard_slots = any([n.slot, n.line1, n.landmark, n.pincode])
     if OFF_TOPIC.search(text) and not (hard_slots or intent):
         n.off_topic, n.date = True, None  # "cricket score today?" is not a delivery date
-    elif "?" in text and not (n.has_slots() or intent):
+    elif "?" in text and not (n.has_slots() or intent or DELIVERY_TALK.search(text)):
         n.off_topic = True
     return n
 

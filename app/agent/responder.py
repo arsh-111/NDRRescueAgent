@@ -125,6 +125,12 @@ T: dict[str, dict[str, str]] = {
         "hi": "धन्यवाद। कृपया यह भी भेजें: {missing}।",
         "ta": "நன்றி. இதையும் அனுப்புங்கள்: {missing}.",
     },
+    "address_first": {
+        "en": "We need the correct address before we can re-deliver. Please send: {missing}.",
+        "hinglish": "Dobara delivery ke liye pehle sahi address chahiye. Please bhejiye: {missing}.",
+        "hi": "दोबारा डिलीवरी के लिए पहले सही पता चाहिए। कृपया भेजें: {missing}।",
+        "ta": "மீண்டும் டெலிவரி செய்ய முதலில் சரியான முகவரி தேவை. இவற்றை அனுப்புங்கள்: {missing}.",
+    },
     "pincode_invalid": {
         "en": "{pincode} doesn't look like a valid pincode. Please send the 6-digit pincode.",
         "hinglish": "{pincode} sahi pincode nahi lag raha. Please 6 digit ka pincode bhejiye.",
@@ -196,6 +202,24 @@ T: dict[str, dict[str, str]] = {
         "hinglish": "Yeh main is chat par offer nahi kar sakta; price order jaisa hi rahega. Main yeh kar sakta hoon: aapke time par dobara delivery, ya agar nahi chahiye toh parcel {brand} ko wapas. Aap kya chahenge? Price ke sawaal ke liye hamare help desk se {contact} par sampark karein.",
         "hi": "यह मैं इस चैट पर नहीं दे सकता; कीमत ऑर्डर जैसी ही रहेगी। मैं यह कर सकता हूँ: आपके समय पर दोबारा डिलीवरी, या अगर नहीं चाहिए तो पार्सल {brand} को वापस। आप क्या चाहेंगे? कीमत के सवाल के लिए हमारे हेल्प डेस्क से {contact} पर संपर्क करें।",
         "ta": "இதை இந்த சாட்டில் வழங்க முடியாது; விலை ஆர்டரில் உள்ளபடியே இருக்கும். நான் செய்யக்கூடியது: உங்களுக்கு வசதியான நேரத்தில் மீண்டும் டெலிவரி, அல்லது வேண்டாமெனில் பார்சலை {brand} க்கு திருப்பி அனுப்புதல். எது வேண்டும்? விலை பற்றி எங்கள் உதவி மையத்தை {contact} இல் தொடர்புகொள்ளுங்கள்.",
+    },
+    "not_understood": {
+        "en": "Sorry, I didn't catch that.",
+        "hinglish": "Maaf kijiye, main samjha nahi.",
+        "hi": "माफ़ कीजिए, मैं समझ नहीं पाया।",
+        "ta": "மன்னிக்கவும், எனக்குப் புரியவில்லை.",
+    },
+    "time_too_early": {
+        "en": "We can't deliver at {time}. Our earliest window is {slot}.",
+        "hinglish": "{time} par delivery nahi ho sakti. Sabse pehla time {slot} hai.",
+        "hi": "{time} पर डिलीवरी नहीं हो सकती। सबसे पहला समय {slot} है।",
+        "ta": "{time} மணிக்கு டெலிவரி செய்ய முடியாது. முதல் நேரம் {slot}.",
+    },
+    "time_too_late": {
+        "en": "We can't deliver at {time}. Our latest window is {slot}.",
+        "hinglish": "{time} par delivery nahi ho sakti. Sabse aakhri time {slot} hai.",
+        "hi": "{time} पर डिलीवरी नहीं हो सकती। सबसे आखिरी समय {slot} है।",
+        "ta": "{time} மணிக்கு டெலிவரி செய்ய முடியாது. கடைசி நேரம் {slot}.",
     },
     "redirect": {
         "en": "I can only help with your {brand} delivery here.",

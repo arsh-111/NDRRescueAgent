@@ -39,6 +39,14 @@ def has(*needles: str) -> Check:
     return check
 
 
+def lacks(*needles: str) -> Check:
+    def check(replies: list[str]) -> None:
+        joined = " ".join(replies).lower()
+        assert not any(n.lower() in joined for n in needles), (needles, replies)
+
+    return check
+
+
 def count(n: int) -> Check:
     def check(replies: list[str]) -> None:
         assert len(replies) == n, replies
@@ -322,6 +330,46 @@ SCENARIOS = [
             (0, "yes", has("booked")),
         ],
         rescheduled(1, "evening"),
+    ),
+    Scenario(
+        "clock_time_before_first_window_is_explained",
+        [ev(lang="en")],
+        [
+            (0, "day after tomorrow morning", has("correct")),
+            (0, "at 8 am?", all_of(has("8 am"), has("9am"), has("correct"))),
+            (0, "yes", has("booked")),
+        ],
+        rescheduled(2, "morning"),
+    ),
+    Scenario(
+        "clock_time_after_last_window_hinglish",
+        [ev()],
+        [(0, "parso raat 10 pm", all_of(has("10 pm"), has("sahi"), lang("hinglish")))],
+        only(),
+    ),
+    Scenario(
+        "address_flow_asks_address_first_when_given_a_time",
+        [ev(ADDR)],
+        [
+            (
+                0,
+                "kal shaam ko bhej do",
+                all_of(has("pehle sahi address"), has("pincode"), lacks("sirf aapki"), lang("hinglish")),
+            ),
+        ],
+        only(),
+    ),
+    Scenario(
+        "delivery_question_is_not_off_topic",
+        [ev(lang="en")],
+        [
+            (
+                0,
+                "Can it be arranged to be delivered on the 2nd day?",
+                all_of(lacks("only help"), has("which day")),
+            ),
+        ],
+        only(),
     ),
     Scenario(
         "repeated_off_topic_offers_human",

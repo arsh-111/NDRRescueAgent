@@ -21,6 +21,7 @@ from app.agent import flows, guards, responder
 from app.agent.language import LANGS, detect
 from app.agent.nlu import Nlu, understand
 from app.agent.validators import (
+    SLOTS,
     check_reattempt,
     city_for_pincode,
     is_valid_pincode,
@@ -273,6 +274,18 @@ class Orchestrator:
         if nlu.promise_ask:
             append(s, type="promise_ask_declined", **ctx)
             pre.append(responder.render("no_promise", L, brand=brand, contact=brands.brand(brand).contact))
+        if nlu.clock and nlu.clock_hour is not None and flows.collects_date(st["flow"]):
+            open_h, close_h = min(v[0] for v in SLOTS.values()), max(v[1] for v in SLOTS.values())
+            if not open_h <= nlu.clock_hour < close_h:  # "8 am": say so, then propose the nearest window
+                early = nlu.clock_hour < open_h
+                pre.append(
+                    responder.render(
+                        "time_too_early" if early else "time_too_late",
+                        L,
+                        time=nlu.clock,
+                        slot=responder.slot_label("morning" if early else "evening", L),
+                    )
+                )
 
         relevant = self._relevant_slots(st, nlu)
         if st["stage"] == "done":
@@ -294,7 +307,7 @@ class Orchestrator:
             if not relevant and pre:
                 return pre + [self._proposal_text(st, L)]
             if not relevant:
-                return self._unclear(st, L, repeat=self._proposal_text(st, L))
+                return self._unclear(st, L, nlu, repeat=self._proposal_text(st, L))
             st["stage"], st["proposal"] = "collect", None  # new details: re-validate and re-propose
 
         if nlu.decline:
@@ -313,7 +326,10 @@ class Orchestrator:
             sl["pincode"] = None  # "no" to "is pincode X right?"
         self._merge(st, nlu)
         if not (relevant or nlu.affirm or nlu.deny or nlu.promise_ask):
-            return self._unclear(st, L, repeat=await self._advance(s, conv, st, quiet=True))
+            missing = self._address_missing(sl) if st["flow"] == flows.ADDRESS else []
+            if missing and (nlu.date or nlu.slot):  # a day/time on an address NDR: the address comes first
+                return [responder.render("address_first", L, missing=responder.missing_fields(missing, L))]
+            return self._unclear(st, L, nlu, repeat=await self._advance(s, conv, st, quiet=True))
         return pre + [t for t in [await self._advance(s, conv, st)] if t]
 
     # --- slot handling ---------------------------------------------------------------------------------
@@ -380,19 +396,11 @@ class Orchestrator:
             return responder.render("ask_date_slot", L)
 
         # address
-        missing = []
+        missing = self._address_missing(sl)
         line1, landmark, pin = sl.get("line1"), sl.get("landmark"), sl.get("pincode")
-        if not line1:
-            missing.append("line1")
-        elif not re.search(r"\d", line1):
-            missing.append("house_number")
-        if not landmark:
-            missing.append("landmark")
         if pin and not is_valid_pincode(pin):
             sl["pincode"] = None
             return responder.render("pincode_invalid", L, pincode=pin)
-        if not pin:
-            missing.append("pincode")
         if missing:
             return responder.render("ask_address_missing", L, missing=responder.missing_fields(missing, L))
         if quiet:
@@ -406,6 +414,12 @@ class Orchestrator:
         return self._propose(
             s, conv, st, {"kind": "address", "line1": line1, "landmark": landmark, "pincode": pin}
         )[0]
+
+    @staticmethod
+    def _address_missing(sl: dict[str, Any]) -> list[str]:
+        line1 = sl.get("line1")
+        missing = ["line1"] if not line1 else [] if re.search(r"\d", line1) else ["house_number"]
+        return missing + [f for f in ("landmark", "pincode") if not sl.get(f)]
 
     async def _serviceable(self, tenant_fp: str, pin: str) -> bool:
         try:
@@ -436,9 +450,10 @@ class Orchestrator:
             return responder.render("confirm_prepaid", L)
         return responder.render("confirm_rto", L, brand=st["brand"])
 
-    def _unclear(self, st: dict[str, Any], L: str, repeat: str) -> list[str]:
+    def _unclear(self, st: dict[str, Any], L: str, nlu: Nlu, repeat: str) -> list[str]:
         st["unclear"] = st.get("unclear", 0) + 1
-        out = [responder.render("redirect", L, brand=st["brand"]) + (" " + repeat if repeat else "")]
+        opener = "redirect" if nlu.off_topic else "not_understood"
+        out = [responder.render(opener, L, brand=st["brand"]) + (" " + repeat if repeat else "")]
         if st["unclear"] >= 2 and not st.get("offered_human"):
             st["offered_human"] = True
             out.append(responder.render("offer_human", L))
