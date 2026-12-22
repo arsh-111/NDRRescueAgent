@@ -59,8 +59,12 @@ app.include_router(console_chat.router)
 
 
 @app.get("/healthz")
-async def healthz() -> dict[str, str]:
-    return {"status": "ok"}
+async def healthz() -> dict[str, object]:
+    s = get_settings()
+    keys = {"groq": s.groq_api_key, "openrouter": s.openrouter_api_key, "gemini": s.gemini_api_key}
+    # Provider names with a key set, in chain order (never the keys); [] = rules-only NLU.
+    llm = [n.strip() for n in s.llm_chain.split(",") if keys.get(n.strip())]
+    return {"status": "ok", "llm": llm}
 
 
 # Serve the built React app (web/dist) when present, with SPA fallback for /chat/* and /console.

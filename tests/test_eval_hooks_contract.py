@@ -19,7 +19,7 @@ def tenant_key():
 
 async def test_healthz(api):
     r = await api.get("/healthz")
-    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    assert r.status_code == 200 and r.json()["status"] == "ok" and isinstance(r.json()["llm"], list)
 
 
 async def test_hooks_404_when_flag_off(api, monkeypatch):
