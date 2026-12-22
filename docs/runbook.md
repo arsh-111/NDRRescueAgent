@@ -71,8 +71,8 @@ uv run python scripts/gen_synthetic.py [--n 400]   # local Ollama; resumable; --
 
 `render.yaml` creates a free Postgres (`ndr-db`) and passes its `connectionString` as `DATABASE_URL`; the app
 rewrites `postgres://` to `postgresql+psycopg://`, and the container runs `alembic upgrade head` on start
-(verified locally against `postgres:16-alpine`). Set `TMS_API_KEY` (our tenant, for the poller/webhook) and
-`ANTHROPIC_API_KEY` in the dashboard; both are `sync: false`. Render sets `RENDER_EXTERNAL_URL`, which is used to
+(verified locally against `postgres:16-alpine`). Set `TMS_API_KEY` (our tenant, for the poller/webhook) and the
+free-tier LLM keys (`GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`) in the dashboard; all are `sync: false`. Render sets `RENDER_EXTERNAL_URL`, which is used to
 register the TMS webhook at startup.
 
 1. Push to GitHub; CI (`.github/workflows/ci.yml`) runs ruff, mypy, pytest and a docker build + healthz smoke.

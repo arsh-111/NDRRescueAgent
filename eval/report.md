@@ -1,6 +1,6 @@
 # Eval report
 
-Generated 2026-12-21 by `eval/run_eval.py`; replayed through the real orchestrator against the FakeTMS. LLM chain: none (rules only).
+Generated 2026-12-22 by `eval/run_eval.py`; replayed through the real orchestrator against the FakeTMS. LLM chain: none (rules only).
 
 | set | correct | total | accuracy |
 |---|---|---|---|
