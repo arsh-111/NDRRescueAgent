@@ -77,3 +77,29 @@ Short entries: decision, alternatives, why.
   would make every later conversation on that key start silent (`messages: []`), which reads as a broken agent.
 - **Trade-off:** on the deployment, STOP blocks that shipment (TMS opt-out + no further messages) but not other
   shipments to the same number. A real rollout switches back to `phone`, the legal default.
+
+## 2026-12-23: Messy-input rules from hand-written conversations
+
+Thirty hand-written conversations (rules only, no LLM) exposed gaps the templated eval set never hit. Fixed:
+
+- **A bare hour means a delivery time.** "after 5", "10 baje": 1–7 is read as pm, 8–11 as am. Only an explicit
+  am/pm outside 9am–8pm gets the "we can't deliver at 8 am" explanation.
+- **"26th" is a day of this month**, or of next month if it has passed. "2nd day" stays unparsed (it could mean
+  day after tomorrow) and the agent asks again.
+- **Insisting "I didn't order it" after we read back a return confirms the return.** Ritu: "if they insist, RTO,
+  don't fight". Only for the not-ordered flow or an explicit decline, and only when the reply gives no new
+  day/time (a recalled order still reschedules).
+- **"next week", "after new year"** get the 3-day window explained instead of "didn't catch that".
+- 👍/👌/✅ count as yes; "who is this?" gets who we are; "house number is 42B" is an address; more Roman-Tamil
+  words ("naalaiku", "saayankaalam", "anupunga") for dates, slots and language detection.
+
+## 2026-12-23: Brand config in YAML (G2)
+
+- **Decision:** [app/brands/brands.yaml](../app/brands/brands.yaml): tone (friendly/formal), enabled languages,
+  allowed actions, support contact; a `default` block fills anything a brand leaves out. Typos fail at load.
+- **Effects:** formal brands get "Dear <name>" and calmer confirmations; a customer writing in a language the
+  brand hasn't enabled is answered in the brand's first language; a brand without `prepaid_switch` is never
+  offered online payment (the cash-not-ready greeting included).
+- **Why the pilot brands keep everything enabled:** restricting a brand's languages or actions is a business
+  decision for that brand. Guessing it would make the agent refuse things customers are entitled to.
+  `Example Brand` shows a restricted setup.

@@ -54,7 +54,8 @@ flowchart LR
 - **The TMS client is multi-tenant.** HTTP client, token bucket (27/min, below the 30/min limit) and caches are
   kept per API key. Keys are logged only as hashes.
 
-What the TMS actually does, found by probing: [docs/tms-api.md](docs/tms-api.md).
+What the TMS actually does, found by probing: [docs/tms-api.md](docs/tms-api.md). Components, the message
+path and the write-back algorithm in detail: [docs/architecture.md](docs/architecture.md).
 
 ## What's in it
 
@@ -67,7 +68,7 @@ What the TMS actually does, found by probing: [docs/tms-api.md](docs/tms-api.md)
 | M5 Ops console: live list, filters, takeover, metrics | [app/console/](app/console/), [web/src/Console.tsx](web/src/Console.tsx) |
 | M6 PII masking (prompts + logs), promise guard, STOP opt-out | [app/agent/guards.py](app/agent/guards.py) |
 | G1 Eval harness + ₹ per rescued shipment | [eval/run_eval.py](eval/run_eval.py) → [eval/report.md](eval/report.md) |
-| G2 Per-brand config | [app/brands/config.py](app/brands/config.py) (prepaid on/off and support contact only, so far) |
+| G2 Per-brand config: tone, languages, allowed actions, support contact | [app/brands/brands.yaml](app/brands/brands.yaml) |
 | Bonus: pincode serviceability, Hindi/Tamil script replies | `GET /v1/pincodes/{p}` before an address write; replies in the customer's script |
 
 ## Setup
@@ -109,7 +110,7 @@ All variables are documented in [.env.example](.env.example). These are the ones
 | `FAKE_TMS_ENABLED` | `false` | serves FakeTMS at `/fake-tms`; `sk_fake_` keys route to it |
 | `POLLER_ENABLED` / `POLL_INTERVAL_S` | `false` / `60` | NDR polling for `TMS_API_KEY` |
 | `REMINDER_AFTER_MINUTES` | `30` | one reminder after this much silence; one more window → hand to ops |
-| `OPT_OUT_SCOPE` | `phone` | `phone` = STOP silences every shipment to that number for the tenant; `shipment` = only that NDR |
+| `OPT_OUT_SCOPE` | `phone` | `phone` = STOP silences every shipment to that number for the tenant; `shipment` = only that NDR (the deployment uses `shipment`: sandbox NDRs share one phone) |
 | `LLM_CHAIN` + `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `GEMINI_API_KEY` | empty (rules only) | ordered free-tier LLM chain |
 | `WRITEBACK_WAIT_S` | `20` | how long the eval message endpoint waits for the TMS write |
 | `OPS_CONTACT` | `help@dellivery.example` | contact offered on abuse close and refund asks |
@@ -152,5 +153,5 @@ One multi-stage [Dockerfile](Dockerfile) builds the web app and serves it from F
 
 ## Docs
 
-[discovery](docs/discovery.md) · [TMS API as probed](docs/tms-api.md) · [data notes](docs/data-notes.md) ·
+[discovery](docs/discovery.md) · [architecture](docs/architecture.md) · [TMS API as probed](docs/tms-api.md) · [data notes](docs/data-notes.md) ·
 [decisions](docs/decisions.md) · [runbook](docs/runbook.md) · [walkthrough prep](docs/walkthrough.md)
