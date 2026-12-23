@@ -125,3 +125,6 @@ Thirty hand-written conversations (rules only, no LLM) exposed gaps the template
   asks for a usable console, not a login, and the deployment only holds sandbox tenants with fake customers.
 - **Kept:** the code default is `CONSOLE_AUTH=true` with `CONSOLE_TOKEN`, because a real desk shows customer
   messages and addresses. Turning it back on is one env var.
+- **Live status:** not live yet. On the deployment the request reaches Twilio and authenticates, but the trial
+  account refuses it ("trial accounts have limited parameter access, upgrade your account"), and its Voice
+  settings and Geo permissions are locked until upgrade. Upgrading the account needs no code change.

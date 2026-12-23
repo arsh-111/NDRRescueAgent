@@ -70,7 +70,7 @@ path and the write-back algorithm in detail: [docs/architecture.md](docs/archite
 | G1 Eval harness + ₹ per rescued shipment | [eval/run_eval.py](eval/run_eval.py) → [eval/report.md](eval/report.md) |
 | G2 Per-brand config: tone, languages, allowed actions, support contact | [app/brands/brands.yaml](app/brands/brands.yaml) |
 | Bonus: pincode serviceability, Hindi/Tamil script replies | `GET /v1/pincodes/{p}` before an address write; replies in the customer's script |
-| Bonus: outbound voice call | [app/voice/](app/voice/): Twilio call when the customer is still silent after the reminder (and a "Call customer" button in the console). Speech or keypad answers go through the same agent, read-back and write-back |
+| Bonus: outbound voice call | [app/voice/](app/voice/): Twilio call when the customer is still silent after the reminder (and a "Call customer" button in the console). Speech or keypad answers go through the same agent, read-back and write-back. Tested with Twilio mocked; the live call is blocked on a Twilio trial account (see the note under Deploy) |
 
 ## Setup
 
@@ -154,6 +154,13 @@ curl -X POST $URL/api/eval/conversations/<id>/messages -H 'content-type: applica
 One multi-stage [Dockerfile](Dockerfile) builds the web app and serves it from FastAPI. On Render:
 **New → Blueprint →** this repo. [render.yaml](render.yaml) creates the web service and a Postgres database. Set
 `TMS_API_KEY` and the LLM keys in the dashboard. Details in [docs/runbook.md](docs/runbook.md).
+
+**Voice call status (2026-12-23):** the deployment reaches Twilio and authenticates, but Twilio refuses the
+call: *"Invalid or disallowed parameters provided - trial accounts have limited parameter access, upgrade your
+account to unlock full functionality"*. On the trial account, Voice settings (including Geo permissions for
+India) are also locked behind an upgrade. The call flow is covered by `tests/test_voice.py` with Twilio mocked.
+To go live: upgrade the Twilio account, allow India under Geo permissions, set the `TWILIO_*` keys and
+`VOICE_TEST_TO`, then press **Call customer** in the console.
 
 ## Docs
 
