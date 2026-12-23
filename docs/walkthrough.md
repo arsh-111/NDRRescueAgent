@@ -92,7 +92,7 @@ blaming the customer.
 | **API key kept in memory only** | Storing tenant keys in the DB | No third-party secrets at rest | After a restart, outbox rows for an eval tenant wait until that tenant calls again |
 | **Single process, asyncio workers, Postgres** | Celery or Redis | Boring and enough for 30 req/min per key | Scaling out needs a leader for the poller and reminders |
 | **Polling as the main ingest; webhook only as a trigger** | Webhook-driven | Webhook payload not observed and the URL isn't secret | Up to `POLL_INTERVAL_S` of delay |
-| **Out of scope:** voice calls, prepaid NDRs, payment collection, extra languages, multi-item | | Focus on the four outcomes the brief scores | Bonus points left on the table (voice) |
+| **Out of scope:** prepaid NDRs, payment collection, extra languages, multi-item | | Focus on the four outcomes the brief scores | None for the graded flows |
 | **Brand config: prepaid on/off and support contact only** | Full tone, languages and slot windows | Time went into write-back correctness, which is worth more points | G2 is partial |
 
 **If I had one more day:** night-time "kal" disambiguation (§1), brand YAML with tone and slot windows, and

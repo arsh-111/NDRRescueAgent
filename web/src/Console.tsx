@@ -99,7 +99,6 @@ export default function Console() {
   );
 
   useEffect(() => {
-    if (!token) return;
     setDenied(false);
     loadList();
   }, [token, loadList]);
@@ -112,7 +111,7 @@ export default function Console() {
   // Live: every new timeline event triggers a (debounced) refetch of what it touches. fetch() rather than
   // EventSource, so the token travels in a header and never in a URL (URLs end up in access logs).
   useEffect(() => {
-    if (!token) return;
+    if (denied) return;
     const ctrl = new AbortController();
     let timer: number | undefined;
     const onEvent = (ev: { conversation_id: string | null }) => {
@@ -149,7 +148,7 @@ export default function Console() {
       ctrl.abort();
       window.clearTimeout(timer);
     };
-  }, [token, loadList, loadDetail]);
+  }, [token, denied, loadList, loadDetail]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -165,7 +164,8 @@ export default function Console() {
     );
   }, [rows, tab, query]);
 
-  if (!token || denied) return <TokenGate onSave={setToken} failed={denied && !!token} />;
+  // Ask for a token only when the server wants one (CONSOLE_AUTH=false opens the desk on demo deployments).
+  if (denied) return <TokenGate onSave={setToken} failed={denied && !!token} />;
 
   const brands = [...new Set(rows.map((r) => r.brand).filter(Boolean))].sort() as string[];
 
@@ -483,6 +483,14 @@ function ConversationPane({ detail, api, onBack, reload }: { detail: Detail; api
     reload();
   }
 
+  async function call() {
+    setBusy(true);
+    const r = await api(`/api/console/conversations/${detail.id}/call`, { method: "POST" });
+    setBusy(false);
+    setNotice(r.ok ? "Calling the customer. Their answers appear here." : ((await r.json().catch(() => ({}))).detail ?? "Call not placed."));
+    reload();
+  }
+
   async function send(e: FormEvent) {
     e.preventDefault();
     if (!text.trim()) return;
@@ -514,6 +522,15 @@ function ConversationPane({ detail, api, onBack, reload }: { detail: Detail; api
               {detail.courier_remark && <span className="italic">. Courier: "{detail.courier_remark}"</span>}
             </p>
           </div>
+          {detail.status === "open" && !detail.taken_over && (
+            <button
+              onClick={call}
+              disabled={busy}
+              className="rounded-md border border-line px-3.5 py-2 text-sm font-semibold text-ink-2 hover:bg-canvas disabled:opacity-50"
+            >
+              Call customer
+            </button>
+          )}
           {!optedOut && (
             <button
               onClick={toggle}

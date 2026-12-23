@@ -6,6 +6,7 @@ Terminal statuses: closed_opt_out, closed_abuse (no replies after). Takeover: ag
 """
 
 import asyncio
+import contextlib
 import copy
 import hashlib
 import logging
@@ -14,6 +15,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -38,6 +40,7 @@ from app.tms.client import TMSClient, TMSError
 from app.tms.client import client_for as default_client_for
 from app.tms.models import Action
 from app.tms.models import NdrEvent as TmsNdr
+from app.voice import twilio as voice
 from app.writeback.outbox import Outbox
 
 log = logging.getLogger("app.agent")
@@ -175,7 +178,8 @@ class Orchestrator:
         window after our last message -> needs_human (hand to the desk; never auto-RTO)."""
         now = now or utcnow()
         window = timedelta(minutes=get_settings().reminder_after_minutes)
-        counts = {"reminded": 0, "handed_off": 0}
+        counts = {"reminded": 0, "handed_off": 0, "called": 0}
+        to_call: list[str] = []
         async with self.sessions() as s:
             q = select(Conversation).where(Conversation.status == "open", Conversation.taken_over.is_(False))
             for conv in list(await s.scalars(q)):
@@ -198,12 +202,48 @@ class Orchestrator:
                     )
                     self._send(s, conv, [text])
                     counts["reminded"] += 1
+                elif voice.ready() and flows.collects_date(st["flow"]) and "voice_call_at" not in st:
+                    # One phone call before giving up; the desk gets it one window later if still unresolved.
+                    conv.state = {**st, "voice_call_at": now.isoformat()}
+                    to_call.append(conv.id)
+                elif "voice_call_at" in st and now - datetime.fromisoformat(st["voice_call_at"]) < window:
+                    continue  # the call is (or just was) in progress
                 else:
                     conv.status = "needs_human"
                     append(s, type="handoff_requested", reason="no_reply_after_reminder", **ctx)
                     counts["handed_off"] += 1
             await s.commit()
+        for cid in to_call:
+            with contextlib.suppress(voice.VoiceError):
+                await self.call_customer(cid)
+                counts["called"] += 1
         return counts
+
+    async def call_customer(self, conversation_id: str) -> str:
+        """Phones the customer (Twilio). The number is read from the TMS at call time: we never store it."""
+        async with self.sessions() as s:
+            conv = await s.get(Conversation, conversation_id)
+            if conv is None:
+                raise KeyError(conversation_id)
+            ctx = self._ctx(conv)
+        if not voice.ready():
+            raise voice.VoiceError("voice calls are not configured")
+        if conv.status != "open" or conv.taken_over:
+            raise voice.VoiceError(f"conversation is {conv.status}")
+        try:
+            ndr = await self.client_for(conv.tenant_fp).find_ndr(conv.awb)
+            if ndr is None or not ndr.customer.phone:
+                raise voice.VoiceError("no phone number on the NDR")
+            sid = await voice.place_call(ndr.customer.phone, conversation_id)
+        except (voice.VoiceError, TMSError, httpx.HTTPError) as e:
+            async with self.sessions() as s:
+                append(s, type="voice_call_failed", error=str(e)[:200], **ctx)
+                await s.commit()
+            raise voice.VoiceError(str(e)) from e
+        async with self.sessions() as s:
+            append(s, type="voice_call_placed", call_sid=sid, **ctx)  # the SID, never the number
+            await s.commit()
+        return sid
 
     # --- one customer message --------------------------------------------------------------------------
     async def handle(self, conversation_id: str, text: str) -> list[str]:

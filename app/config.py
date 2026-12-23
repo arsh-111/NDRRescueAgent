@@ -58,6 +58,17 @@ class Settings(BaseSettings):
     # shipment: only this NDR's conversation and AWB (sandbox NDRs all share one phone).
     opt_out_scope: Literal["phone", "shipment"] = "phone"
     console_token: str = ""  # ops console bearer token; empty = console off (it shows PII)
+    # false = console open without a token. Only for demo deployments on sandbox data (no real customers).
+    console_auth: bool = True
+
+    # Outbound voice call (Twilio) for customers still silent after the reminder. Off unless all are set.
+    voice_enabled: bool = False
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_from_number: str = ""  # E.164, e.g. +14155550100
+    # Every call goes to this number instead of the customer's (trial accounts can only call verified numbers,
+    # and sandbox NDRs carry fake ones). Leave empty in production.
+    voice_test_to: str = ""
 
     log_level: str = "INFO"
 
@@ -74,3 +85,9 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def public_url() -> str:
+    """Where Twilio and the TMS can reach us: PUBLIC_BASE_URL, else the URL Render injects."""
+    s = get_settings()
+    return (s.public_base_url or s.render_external_url).rstrip("/")

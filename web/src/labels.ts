@@ -128,6 +128,14 @@ export function event(type: string, d: Data): [string, string, "good" | "warn" |
       return ["Asked for a refund or discount", "Declined, brand support offered", ""];
     case "promise_blocked":
       return ["Outgoing message blocked", "It would have promised money", "warn"];
+    case "voice_call_placed":
+      return ["Calling the customer", "Phone call placed", "ops"];
+    case "voice_call_answered":
+      return ["Customer picked up", "Answers go through the same agent", "good"];
+    case "voice_call_ended":
+      return ["Call ended", `${s(d.call_status).replaceAll("-", " ")}${d.duration_s ? `, ${s(d.duration_s)}s` : ""}`, ""];
+    case "voice_call_failed":
+      return ["Call not placed", s(d.error), "warn"];
     case "llm_call":
       return ["Language model used", `${s(d.provider)}, ${s(d.input_tokens)} + ${s(d.output_tokens)} tokens`, ""];
     default:

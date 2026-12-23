@@ -23,7 +23,9 @@ services:
       - key: TMS_API_KEY               # OUR sandbox tenant, for the poller + webhook (console demo)
         sync: false
       - key: CONSOLE_TOKEN
-        generateValue: true  # read it from the Render dashboard; the console is off without it
+        generateValue: true  # read it from the Render dashboard; used only when CONSOLE_AUTH is true
+      - key: CONSOLE_AUTH  # sandbox data only, so the demo desk opens without a token
+        value: "false"
       - key: POLLER_ENABLED
         value: "false"
       - key: REMINDER_AFTER_MINUTES
@@ -33,6 +35,16 @@ services:
       - key: LLM_CHAIN                 # free tiers, in order; empty = rules only
         value: groq,openrouter,gemini
       - key: GROQ_API_KEY
+        sync: false
+      - key: VOICE_ENABLED  # needs the three TWILIO_* keys too, else calls stay off
+        value: "true"
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
+      - key: VOICE_TEST_TO
         sync: false
       - key: OPENROUTER_API_KEY
         sync: false

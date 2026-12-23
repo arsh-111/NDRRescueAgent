@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
 from app.agent.orchestrator import Orchestrator, get_orchestrator
-from app.config import get_settings
+from app.config import get_settings, public_url
 from app.tms.client import TMSClient, TMSError, client_for, register_key
 
 log = logging.getLogger("app.tms.poller")
@@ -46,11 +46,6 @@ async def poll_forever() -> None:
         except Exception:  # noqa: BLE001 (keep the poller alive)
             log.exception("poll crashed tenant=%s", fp)
         await asyncio.sleep(s.poll_interval_s)
-
-
-def public_url() -> str:
-    s = get_settings()
-    return (s.public_base_url or s.render_external_url).rstrip("/")
 
 
 async def register_webhook() -> None:

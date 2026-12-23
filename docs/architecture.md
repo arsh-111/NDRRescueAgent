@@ -29,6 +29,7 @@ flowchart LR
 | Guards | [app/agent/guards.py](../app/agent/guards.py) | STOP detection, abuse, refund/discount asks, the outgoing promise guard, PII vault for prompts and the log filter. |
 | Outbox | [app/writeback/outbox.py](../app/writeback/outbox.py) | Durable, idempotent TMS writes (below). |
 | Timeline | [app/timeline/service.py](../app/timeline/service.py) | Append-only events per shipment; the console's live stream reads it. |
+| Voice | [app/voice/](../app/voice/) | One Twilio call when a customer stays silent after the reminder (or from the console). Signed webhooks turn speech or keypad answers into a customer message for the orchestrator, so calls and chat share every rule. |
 | Brands | [app/brands/brands.yaml](../app/brands/brands.yaml) | Tone, enabled languages, allowed actions, support contact. |
 | Console | [app/console/](../app/console/), [web/src/](../web/src/) | Ops desk (list, filters, conversation + timeline, takeover, metrics) and the customer chat, both live over SSE. |
 

@@ -103,3 +103,25 @@ Thirty hand-written conversations (rules only, no LLM) exposed gaps the template
 - **Why the pilot brands keep everything enabled:** restricting a brand's languages or actions is a business
   decision for that brand. Guessing it would make the agent refuse things customers are entitled to.
   `Example Brand` shows a restricted setup.
+
+## 2026-12-23: Outbound voice call through Twilio (bonus)
+
+- **Decision:** a customer who is still silent one window after the reminder gets **one** phone call before the
+  conversation goes to the desk. Only flows that collect a date are called (not-reachable, future delivery,
+  cash not ready, refused). An address is too error-prone to take by speech. Ops can also call from the console.
+- **How:** plain httpx to Twilio's REST API (no SDK). The call's TwiML asks in the customer's language with an
+  Indian voice (`Google.*-IN`), takes speech or keypad (1-4 = tomorrow/day-after morning/evening, 9 = don't
+  want it, 0 = a person). Keypad digits become words in the customer's language, so answers go through
+  `Orchestrator.handle` exactly like chat: same read-back, explicit yes (1), outbox write and timeline.
+- **Safety:** every webhook is checked against `X-Twilio-Signature`. The phone number is read from the TMS
+  at call time and never stored or logged; the timeline keeps the call SID. No call after STOP, close or
+  takeover. `VOICE_TEST_TO` reroutes all calls to one verified number for trial accounts and sandbox data.
+- **Alternatives:** calling first, before chat (costlier and more intrusive for a COD customer who may
+  just be busy); a voice-only LLM agent (a second brain to keep consistent with the state machine).
+
+## 2026-12-23: Demo console opens without a token
+
+- **Decision:** `CONSOLE_AUTH=false` on the deployment, so reviewers open `/console` straight away. The brief
+  asks for a usable console, not a login, and the deployment only holds sandbox tenants with fake customers.
+- **Kept:** the code default is `CONSOLE_AUTH=true` with `CONSOLE_TOKEN`, because a real desk shows customer
+  messages and addresses. Turning it back on is one env var.

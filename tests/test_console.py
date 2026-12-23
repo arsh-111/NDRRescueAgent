@@ -58,10 +58,10 @@ async def test_list_filters_and_conversation_view(api):
 
 
 async def test_takeover_silences_the_agent_and_ops_speaks_on_the_same_channel(api):
-    cid = await start(api, [make_event("T1", phone="9000000003")], "T1")
+    cid = await start(api, [make_event("TKO1", phone="9000000003")], "TKO1")
     assert (await api.post(f"/api/console/conversations/{cid}/takeover", headers=H)).json()["taken_over"]
     assert await say(api, cid, "kal shaam") == []  # agent silent, no write
-    assert shared_fake().changes("T1") == []
+    assert shared_fake().changes("TKO1") == []
     r = await api.post(
         f"/api/console/conversations/{cid}/messages", headers=H, json={"text": "Hi, ops here."}
     )
@@ -108,3 +108,9 @@ async def test_stream_source_and_chat_endpoint(api):
     r = await api.post(f"/api/chat/{cid}/messages", json={"text": "kal shaam"})
     assert r.status_code == 200 and r.json()["messages"]
     assert (await api.get("/api/chat/nope")).status_code == 404
+
+
+async def test_console_auth_off_opens_the_desk_without_a_token(api, monkeypatch):
+    monkeypatch.setattr(get_settings(), "console_token", "")
+    monkeypatch.setattr(get_settings(), "console_auth", False)
+    assert (await api.get("/api/console/metrics")).status_code == 200

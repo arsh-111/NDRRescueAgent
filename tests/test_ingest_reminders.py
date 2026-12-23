@@ -55,10 +55,10 @@ async def test_one_reminder_then_ops_never_a_second_reminder():
     orch = get_orchestrator()
     cid, _ = await orch.start(fp, await client_for(fp).find_ndr("R1"))
     now = utcnow()
-    assert await orch.tick(now + timedelta(minutes=5)) == {"reminded": 0, "handed_off": 0}
-    assert await orch.tick(now + timedelta(minutes=31)) == {"reminded": 1, "handed_off": 0}
-    assert await orch.tick(now + timedelta(minutes=70)) == {"reminded": 0, "handed_off": 1}
-    assert await orch.tick(now + timedelta(days=2)) == {"reminded": 0, "handed_off": 0}
+    assert await orch.tick(now + timedelta(minutes=5)) == {"reminded": 0, "handed_off": 0, "called": 0}
+    assert await orch.tick(now + timedelta(minutes=31)) == {"reminded": 1, "handed_off": 0, "called": 0}
+    assert await orch.tick(now + timedelta(minutes=70)) == {"reminded": 0, "handed_off": 1, "called": 0}
+    assert await orch.tick(now + timedelta(days=2)) == {"reminded": 0, "handed_off": 0, "called": 0}
     assert await _out_count(cid) == 2  # greeting + exactly one reminder
     async with SessionLocal() as s:
         conv = await s.get(Conversation, cid)
@@ -77,7 +77,7 @@ async def test_no_reminder_when_customer_spoke_last_or_opted_out():
     async with SessionLocal() as s:  # customer message last: nothing to remind about
         s.add(Message(conversation_id=waiting_on_us, direction="in", sender="customer", text="..."))
         await s.commit()
-    assert await orch.tick(utcnow() + timedelta(hours=3)) == {"reminded": 0, "handed_off": 0}
+    assert await orch.tick(utcnow() + timedelta(hours=3)) == {"reminded": 0, "handed_off": 0, "called": 0}
 
 
 async def test_eval_path_timeout_does_not_cancel_the_write(monkeypatch):

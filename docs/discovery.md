@@ -39,7 +39,7 @@ Web chat (WhatsApp-style) in 4 languages, with language re-detected every turn �
 
 ## Out of scope (pilot)
 
-Real WhatsApp/SMS delivery and templates · voice calls · prepaid NDRs · payment collection (the TMS sends the link) · courier-side app changes · refunds/discounts/compensation of any kind · languages beyond the four · auto-RTO on silence (silence goes to the desk) · multi-item partial deliveries (seed data is always 1 item).
+Real WhatsApp/SMS delivery and templates · prepaid NDRs · payment collection (the TMS sends the link) · courier-side app changes · refunds/discounts/compensation of any kind · languages beyond the four · auto-RTO on silence (silence goes to the desk) · multi-item partial deliveries (seed data is always 1 item).
 
 ## Risks
 

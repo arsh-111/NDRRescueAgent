@@ -16,6 +16,7 @@ from app.console import routes as console_routes
 from app.eval_hooks.routes import router as eval_router
 from app.tms import poller
 from app.tms.fake_routes import router as fake_tms_router
+from app.voice.routes import router as voice_router
 
 logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 install_log_masking()
@@ -56,6 +57,7 @@ app.include_router(fake_tms_router)
 app.include_router(poller.router)
 app.include_router(console_routes.router)
 app.include_router(console_chat.router)
+app.include_router(voice_router)
 
 
 @app.get("/healthz")

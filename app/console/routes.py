@@ -23,11 +23,14 @@ from app.config import get_settings
 from app.db.models import Conversation, Message, NdrEvent, TimelineEvent
 from app.db.session import SessionLocal
 from app.timeline.service import iso
+from app.voice.twilio import VoiceError
 
 RESCUED = {"reschedule", "address_update", "prepaid_switch"}
 
 
 def require_ops(request: Request) -> str:
+    if not get_settings().console_auth:
+        return "ops"
     want = get_settings().console_token
     if not want:
         raise HTTPException(404)
@@ -148,6 +151,17 @@ async def handback(conversation_id: str) -> dict[str, Any]:
     except KeyError:
         raise HTTPException(404) from None
     return {"id": conv.id, "taken_over": conv.taken_over}
+
+
+@router.post("/conversations/{conversation_id}/call")
+async def call_customer(conversation_id: str) -> dict[str, Any]:
+    try:
+        sid = await get_orchestrator().call_customer(conversation_id)
+    except KeyError:
+        raise HTTPException(404) from None
+    except VoiceError as e:
+        raise HTTPException(409, str(e)) from None
+    return {"call_sid": sid}
 
 
 class OpsMessage(BaseModel):

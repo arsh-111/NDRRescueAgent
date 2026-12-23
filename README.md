@@ -70,6 +70,7 @@ path and the write-back algorithm in detail: [docs/architecture.md](docs/archite
 | G1 Eval harness + ₹ per rescued shipment | [eval/run_eval.py](eval/run_eval.py) → [eval/report.md](eval/report.md) |
 | G2 Per-brand config: tone, languages, allowed actions, support contact | [app/brands/brands.yaml](app/brands/brands.yaml) |
 | Bonus: pincode serviceability, Hindi/Tamil script replies | `GET /v1/pincodes/{p}` before an address write; replies in the customer's script |
+| Bonus: outbound voice call | [app/voice/](app/voice/): Twilio call when the customer is still silent after the reminder (and a "Call customer" button in the console). Speech or keypad answers go through the same agent, read-back and write-back |
 
 ## Setup
 
@@ -107,11 +108,14 @@ All variables are documented in [.env.example](.env.example). These are the ones
 | `TMS_RATE_PER_MIN` / `TMS_BURST` | `27` / `3` | token bucket per API key |
 | `DATABASE_URL` | SQLite file | `postgres://…` in production (rewritten to psycopg automatically) |
 | `CONSOLE_TOKEN` | empty | bearer token for the ops console; empty = console API off |
+| `CONSOLE_AUTH` | `true` | `false` opens the console without a token. The deployment uses `false`: it only holds sandbox data |
 | `FAKE_TMS_ENABLED` | `false` | serves FakeTMS at `/fake-tms`; `sk_fake_` keys route to it |
 | `POLLER_ENABLED` / `POLL_INTERVAL_S` | `false` / `60` | NDR polling for `TMS_API_KEY` |
 | `REMINDER_AFTER_MINUTES` | `30` | one reminder after this much silence; one more window → hand to ops |
 | `OPT_OUT_SCOPE` | `phone` | `phone` = STOP silences every shipment to that number for the tenant; `shipment` = only that NDR (the deployment uses `shipment`: sandbox NDRs share one phone) |
 | `LLM_CHAIN` + `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `GEMINI_API_KEY` | empty (rules only) | ordered free-tier LLM chain |
+| `VOICE_ENABLED` + `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_FROM_NUMBER` | off | outbound calls; also needs a public URL (`PUBLIC_BASE_URL`, or Render's own) for Twilio's webhooks |
+| `VOICE_TEST_TO` | empty | sends every call to this number instead (Twilio trial accounts only call verified numbers; sandbox phones are fake) |
 | `WRITEBACK_WAIT_S` | `20` | how long the eval message endpoint waits for the TMS write |
 | `OPS_CONTACT` | `help@dellivery.example` | contact offered on abuse close and refund asks |
 

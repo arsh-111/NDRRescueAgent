@@ -112,7 +112,9 @@ class FakeTMS:
     def __init__(self, honour_idempotency: bool = True, serviceable: Callable[[str], bool] | None = None):
         self.honour_idempotency = honour_idempotency
         # Like the sandbox: 999999 is a valid pincode we don't deliver to (docs/tms-api.md).
-        self.serviceable = serviceable or (lambda p: len(p) == 6 and p.isdigit() and p[0] != "0" and p != "999999")
+        self.serviceable = serviceable or (
+            lambda p: len(p) == 6 and p.isdigit() and p[0] != "0" and p != "999999"
+        )
         self.tenants: dict[str, Tenant] = {}
         self.writes: list[tuple[str, str, Action, dict[str, Any]]] = []  # (api_key, awb, action, body)
         self.requests: list[httpx.Request] = []
