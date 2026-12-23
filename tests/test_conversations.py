@@ -410,6 +410,17 @@ SCENARIOS = [
         greet=lacks("online"),
     ),
     Scenario(
+        "unserviceable_pincode_is_refused_before_confirming",
+        [ev(ADDR, lang="en", remark="Pincode mismatch")],
+        [
+            (0, "House 15, Gandhi Nagar, near temple, pincode 999999", has("999999")),
+            (0, "yes", all_of(has("999999"), lacks("correct?"))),  # past the city check: not serviceable
+            (0, "400013", has("correct")),
+            (0, "yes", has("updated")),
+        ],
+        address("House 15, Gandhi Nagar", "temple", "400013"),
+    ),
+    Scenario(
         "delivery_question_is_not_off_topic",
         [ev(lang="en")],
         [
