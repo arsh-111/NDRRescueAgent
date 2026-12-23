@@ -155,3 +155,7 @@ def test_detect(text, expected):
 def test_short_replies_keep_previous_language(text):
     assert detect(text, previous="hi") == "hi"
     assert detect(text, previous="ta") == "ta"
+
+
+def test_tanglish_delivery_words_are_tamil():
+    assert detect("naalaiku saayankaalam anupunga") == "ta"

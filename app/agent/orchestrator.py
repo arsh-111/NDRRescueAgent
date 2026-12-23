@@ -74,6 +74,7 @@ class Orchestrator:
         async with self.sessions() as s:
             ndr_row = await self._upsert(s, tenant_fp, ndr, phash)
             lang = ndr.customer.preferred_language if ndr.customer.preferred_language in LANGS else "en"
+            lang = brands.brand(ndr.brand).language(lang)
             flow = flows.flow_for(ndr)
             conv = Conversation(
                 id=str(uuid.uuid4()), tenant_fp=tenant_fp, awb=ndr.awb, language=lang, ndr_event_id=ndr_row.id
@@ -108,12 +109,15 @@ class Orchestrator:
                 return conv.id, []
 
             st = conv.state
-            values = dict(name=st["name"], brand=st["brand"], item=st["item"])
+            values = dict(
+                name=st["name"], brand=st["brand"], item=st["item"], tone=brands.brand(st["brand"]).tone
+            )
             if flow == flows.ADDRESS:
                 problem = responder.ADDRESS_PROBLEM.get(st["remark"] or "", responder.ADDRESS_PROBLEM_DEFAULT)
                 text = responder.render("greet_address", lang, problem=problem[lang], **values)
             elif flow == flows.COD:
-                text = responder.render("greet_cod", lang, amount=str(ndr.cod_amount or ""), **values)
+                key = "greet_cod" if self._prepaid_ok(st) else "greet_cod_later"  # brand may disable prepaid
+                text = responder.render(key, lang, amount=str(ndr.cod_amount or ""), **values)
             elif flow == flows.REFUSED:
                 opt = responder.render("prepaid_option", lang) if self._prepaid_ok(st) else ""
                 text = responder.render("greet_refused", lang, prepaid_option=opt, **values)
@@ -216,7 +220,7 @@ class Orchestrator:
                 await s.commit()
                 return []
 
-            lang = detect(text, conv.language)
+            lang = brands.brand((conv.state or {}).get("brand", "")).language(detect(text, conv.language))
             if lang != conv.language:
                 append(s, type="language_detected", language=lang, previous=conv.language, **ctx)
                 conv.language = lang
@@ -299,6 +303,9 @@ class Orchestrator:
             proposal = st["proposal"]
             if nlu.decline and proposal["kind"] != "rto":
                 return pre + self._propose(s, conv, st, {"kind": "rto"})
+            insisting = nlu.decline or (nlu.not_ordered and st["flow"] == flows.NOT_ORDERED)
+            if proposal["kind"] == "rto" and insisting and not relevant:
+                return pre + await self._commit(s, conv, st)  # "I really didn't order it": don't fight
             if not relevant and nlu.affirm and not nlu.deny:
                 return pre + await self._commit(s, conv, st)
             if not relevant and nlu.deny:
@@ -325,6 +332,8 @@ class Orchestrator:
         ):
             sl["pincode"] = None  # "no" to "is pincode X right?"
         self._merge(st, nlu)
+        if nlu.too_far and flows.collects_date(st["flow"]) and not relevant:
+            return pre + [responder.render("date_too_far", L)]
         if not (relevant or nlu.affirm or nlu.deny or nlu.promise_ask):
             missing = self._address_missing(sl) if st["flow"] == flows.ADDRESS else []
             if missing and (nlu.date or nlu.slot):  # a day/time on an address NDR: the address comes first
@@ -452,7 +461,7 @@ class Orchestrator:
 
     def _unclear(self, st: dict[str, Any], L: str, nlu: Nlu, repeat: str) -> list[str]:
         st["unclear"] = st.get("unclear", 0) + 1
-        opener = "redirect" if nlu.off_topic else "not_understood"
+        opener = "identity" if nlu.asks_who else "redirect" if nlu.off_topic else "not_understood"
         out = [responder.render(opener, L, brand=st["brand"]) + (" " + repeat if repeat else "")]
         if st["unclear"] >= 2 and not st.get("offered_human"):
             st["offered_human"] = True
@@ -489,19 +498,22 @@ class Orchestrator:
             status = "error"
 
         if status in ("done", "skipped"):
+            tone = brands.brand(st["brand"]).tone
             st["stage"] = "done"
             conv.status = "resolved"
             conv.outcome = {"action": action.value, **payload}
             if p["kind"] == "reschedule":
                 d = responder.fmt_date(date.fromisoformat(p["date"]), L)
                 return [
-                    responder.render("done_reschedule", L, date=d, slot=responder.slot_label(p["slot"], L))
+                    responder.render(
+                        "done_reschedule", L, tone=tone, date=d, slot=responder.slot_label(p["slot"], L)
+                    )
                 ]
             if p["kind"] == "address":
-                return [responder.render("done_address", L)]
+                return [responder.render("done_address", L, tone=tone)]
             if p["kind"] == "prepaid":
-                return [responder.render("done_prepaid", L)]
-            return [responder.render("done_rto", L, brand=st["brand"])]
+                return [responder.render("done_prepaid", L, tone=tone)]
+            return [responder.render("done_rto", L, tone=tone, brand=st["brand"])]
         st["stage"] = "done"
         conv.status = "needs_human"
         append(s, type="handoff_requested", reason=f"writeback_{status}", **ctx)

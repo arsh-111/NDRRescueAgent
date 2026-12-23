@@ -43,6 +43,12 @@ def test_reattempt_rules():
         ("deliver day after tomorrow in the evening please", 2, "evening"),
         ("tomorrow at 3pm", 1, "afternoon"),
         ("wednesday morning", 2, "morning"),
+        ("Sorry I was at work. Can you deliver tomorrow after 5?", 1, "evening"),
+        ("bhai kal aana 10 baje ke aas paas", 1, "morning"),
+        ("parso shaam 7 baje", 2, "evening"),
+        ("naalaiku saayankaalam anupunga", 1, "evening"),
+        ("nalaikku kaalaila vaanga", 1, "morning"),
+        ("can you come on 23rd in the afternoon", 2, "afternoon"),
     ],
 )
 def test_relative_dates_ist(text, offset, slot):
@@ -52,6 +58,33 @@ def test_relative_dates_ist(text, offset, slot):
 
 def test_kal_with_past_tense_is_yesterday_not_a_date():
     assert rules_nlu("Main kal ghar pe nahi tha", now=MON_10AM).date is None
+
+
+def test_bare_hour_is_not_an_out_of_window_clock_time():
+    n = rules_nlu("tomorrow after 5", now=MON_10AM)
+    assert n.slot == "evening" and n.clock is None  # no "we can't deliver at 5" note for a bare hour
+
+
+@pytest.mark.parametrize(
+    "text", ["after new year please", "next week is better", "agle hafte bhejna", "अगले हफ्ते"]
+)
+def test_far_future_requests_are_flagged(text):
+    assert rules_nlu(text, now=MON_10AM).too_far
+
+
+@pytest.mark.parametrize("text", ["👍", "👌", "ok 👍"])
+def test_emoji_confirms(text):
+    assert rules_nlu(text, now=MON_10AM).affirm
+
+
+@pytest.mark.parametrize("text", ["hi who is this?", "aap kaun?", "यह कौन है", "யார் நீங்கள்"])
+def test_who_is_this(text):
+    assert rules_nlu(text, now=MON_10AM).asks_who
+
+
+def test_house_number_is():
+    n = rules_nlu("my house number is 42B", expect_address=True, now=MON_10AM)
+    assert n.line1 == "house no. 42B"
 
 
 @pytest.mark.parametrize(

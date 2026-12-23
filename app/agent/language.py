@@ -21,7 +21,9 @@ HINGLISH = set(
 # Roman Tamil.
 TANGLISH = set(
     """naalai nalaiku nalai vendam venum veanum illa illai seri sari romba enna eppo vanga konjam nandri
-    paravala sollunga kudunga maalai kaalai madhiyam mathiyam inniki indru""".split()  # noqa: SIM905
+    paravala sollunga kudunga maalai kaalai madhiyam mathiyam inniki indru naalaiku naalaikku nalaikku
+    saayankaalam sayankalam saayangaalam sayangalam kaalaila kalaila anupunga anuppunga vaanga varunga
+    pannunga pannala aama""".split()  # noqa: SIM905
 )
 
 

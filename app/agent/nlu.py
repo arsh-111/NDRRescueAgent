@@ -37,6 +37,9 @@ class Nlu(BaseModel):
     slot: Slot | None = None
     clock: str | None = None  # a clock time as written ("8 am"), so we can say when it is outside every slot
     clock_hour: int | None = None  # 0-23
+    too_far: bool = False  # "next week", "after new year": later than we can re-deliver
+    not_ordered: bool = False  # says they didn't order it (insisting, when we already offered a return)
+    asks_who: bool = False  # "who is this?"
     line1: str | None = None
     landmark: str | None = None
     pincode: str | None = None  # raw digits, validated later
@@ -52,7 +55,8 @@ AFFIRM = R(
     "yes|yeah|yep|yup|ya|correct|right|ok|okay|okk|sure|confirm|confirmed|fine|perfect|done|go ahead|"
     "haan|han|haa|hanji|ji|theek|thik|sahi|bilkul|chalega|"
     "हाँ|हां|जी|सही|ठीक|बिल्कुल|"
-    "ஆம்|ஆமா|சரி|ஓகே|seri|sari|aama",
+    "ஆம்|ஆமா|சரி|ஓகே|seri|sari|aama|"
+    "👍|👌|✅",
     whole_words=True,
 )
 DENY = R(
@@ -80,6 +84,17 @@ OFF_TOPIC = R(
     "मैच|मौसम|फिल्म|खबर|"
     "மேட்ச்|கிரிக்கெட்|வானிலை|படம்"
 )
+# "I didn't order it", repeated after we read back a return: the customer is insisting (Ritu: don't fight).
+NOT_ORDERED = R(
+    "didn't order|did not order|never ordered|not ordered|nahi kiya|nahin kiya|nahi mangaya|nahi mangwaya|"
+    "नहीं किया|नहीं मंगाया|ஆர்டர் செய்யவில்லை|order pannala|order pannalai"
+)
+# Later than our 3-day window, said without a date we could parse.
+FAR = R(
+    "next week|next month|new year|after diwali|agle hafte|agle hafta|agle mahine|"
+    "अगले हफ्ते|अगले हफ़्ते|अगले महीने|அடுத்த வாரம்|adutha vaaram|aduththa vaaram"
+)
+WHO = R("who is this|who's this|who are you|kaun|aap kaun|कौन|யார்")
 # Words that make a "?" message about the delivery, not off-topic ("can it come on the 2nd day?").
 DELIVERY_TALK = R(
     "deliver|delivered|delivery|arrange|parcel|package|order|courier|slot|day|date|time|when|"
@@ -93,7 +108,7 @@ HUMAN = R(
 # (pattern, day offset) checked in order: longer phrases first.
 DAY_OFFSETS = [
     (R("day after tomorrow|parso|parson|parsoon|parsun|परसों|நாளை மறுநாள்|nalai marunaal|naalai marunaal"), 2),
-    (R("tomorrow|tmrw|tmr|kal|कल|நாளை|naalai|nalaiku|nalai"), 1),
+    (R("tomorrow|tmrw|tmr|kal|कल|நாளை|naalai|nalaiku|nalai|naalaiku|naalaikku|nalaikku|naalaikki"), 1),
     (R("today|aaj|आज|இன்று|indru|inniki"), 0),
 ]
 PAST_HINT = R("tha|thi|the|gaya|gayi|hua|था|थी|थे|गया")  # "kal ghar pe nahi tha" = yesterday
@@ -109,11 +124,28 @@ WEEKDAYS = [
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 DAY_MONTH = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s*(" + "|".join(MONTHS) + r")[a-z]*\b", re.I)
 SLOT_WORDS = [
-    (R("morning|subah|subha|savere|सुबह|காலை|kaalai|kalai"), "morning"),
-    (R("afternoon|noon|dopahar|dophar|दोपहर|மதியம்|madhiyam|mathiyam"), "afternoon"),
-    (R("evening|night|shaam|sham|raat|शाम|रात|மாலை|maalai|malai|இரவு"), "evening"),
+    (R("morning|subah|subha|savere|सुबह|காலை|kaalai|kalai|kaalaila|kalaila|kaalaiyila|kaalayila"), "morning"),
+    (R("afternoon|noon|dopahar|dophar|दोपहर|மதியம்|madhiyam|mathiyam|madhiyaanam|mathiyanam"), "afternoon"),
+    (
+        R(
+            "evening|night|shaam|sham|raat|शाम|रात|மாலை|maalai|malai|இரவு|"
+            "saayankaalam|sayankalam|saayangaalam|sayangalam|saayangalam|saaynkalam"
+        ),
+        "evening",
+    ),
 ]
 CLOCK = re.compile(r"\b(\d{1,2})(?::\d{2})?\s*(am|pm)\b", re.I)
+# A clock hour with no am/pm ("after 5", "10 baje"): read 1-7 as pm, the way people mean delivery times.
+BARE_HOUR = re.compile(
+    r"\b(\d{1,2})(?::\d{2})?\s*(?:baje|बजे|மணி|mani|o'?clock)"
+    r"|\b(?:at|after|around|by|before|till|until)\s+(\d{1,2})(?::\d{2})?\b(?!\s*(?:am|pm|st|nd|rd|th|days?|din|dec|jan|hours?))",
+    re.I,
+)
+# "26th", "on the 3rd", "26 tarikh": a day of this month (or next, if it has passed).
+DAY_NUM = re.compile(
+    r"\b(\d{1,2})(?:st|nd|rd|th)\b(?!\s*(?:floor|cross|main|street|road|day|block))|\b(\d{1,2})\s*(?:tarikh|tareekh|तारीख)",
+    re.I,
+)
 
 PIN_KEYWORD = re.compile(r"(?:pin\s*code|pincode|pin|पिनकोड|पिन|பின்கோடு|பின்)\s*[:#-]?\s*(\d{4,7})", re.I)
 DIGIT_RUN = re.compile(r"(?<!\d)(\d{4,7})(?!\d)")
@@ -128,6 +160,7 @@ HOUSE_START = re.compile(
     r"|(?:मकान|फ्लैट|प्लॉट)\s*(?:नंबर|नं\.?)?\s*\d|(?:வீடு|பிளாட்)\s*(?:எண்)?\s*\d",
     re.I,
 )
+HOUSE_IS = re.compile(r"\b(house|flat)\s+(?:number|no\.?)\s+is\s+", re.I)  # "house number is 42B"
 ADDRESS_NOISE = re.compile(
     r"^(?:my\s+)?(?:new\s+)?(?:full\s+)?(?:correct\s+)?address\s*(?:is)?\s*[:-]?\s*", re.I
 )
@@ -152,6 +185,16 @@ def _resolve_date(text: str, now: datetime) -> date | None:
             return date(year, month, int(m.group(1)))
         except ValueError:
             return None
+    m = DAY_NUM.search(text)
+    if m:
+        day = int(m.group(1) or m.group(2))
+        y, mo = today.year, today.month
+        if day < today.day:  # already passed this month: they mean next month
+            y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
+        try:
+            return date(y, mo, day)
+        except ValueError:
+            return None
     for wd, pat in enumerate(WEEKDAYS):
         if pat.search(text):
             return today + timedelta(days=(wd - today.weekday()) % 7)
@@ -166,11 +209,19 @@ def _resolve_slot(text: str) -> Slot | None:
     if m:
         h = int(m.group(1)) % 12 + (12 if m.group(2).lower() == "pm" else 0)
         return "morning" if h < 12 else "afternoon" if h < 16 else "evening"
+    m = BARE_HOUR.search(text)
+    if m:
+        h = int(m.group(1) or m.group(2))
+        if 1 <= h <= 7:
+            h += 12
+        if 0 < h <= 23:
+            return "morning" if h < 12 else "afternoon" if h < 16 else "evening"
     return None
 
 
 def _extract_address(text: str) -> tuple[str | None, str | None, str | None]:
     """(line1, landmark, pincode) from text like 'Flat 302, Shanti Apts, near SBI ATM, pincode 560038'."""
+    text = HOUSE_IS.sub(r"\1 no. ", text)
     pin = None
     if m := PIN_KEYWORD.search(text):
         pin = m.group(1)
@@ -214,10 +265,13 @@ def rules_nlu(text: str, expect_address: bool = False, now: datetime | None = No
         prepaid=bool(PREPAID.search(text)),
     )
     n.deny = bool(DENY.search(text)) and not n.decline
+    n.not_ordered = bool(NOT_ORDERED.search(text))
+    n.asks_who = bool(WHO.search(text))
     n.affirm = bool(AFFIRM.search(text))
     d = _resolve_date(text, now)
     n.date = d.isoformat() if d else None
     n.slot = _resolve_slot(text)
+    n.too_far = bool(FAR.search(text)) and not d
     if m := CLOCK.search(text):
         n.clock = m.group(0)
         n.clock_hour = int(m.group(1)) % 12 + (12 if m.group(2).lower() == "pm" else 0)
@@ -227,7 +281,7 @@ def rules_nlu(text: str, expect_address: bool = False, now: datetime | None = No
     hard_slots = any([n.slot, n.line1, n.landmark, n.pincode])
     if OFF_TOPIC.search(text) and not (hard_slots or intent):
         n.off_topic, n.date = True, None  # "cricket score today?" is not a delivery date
-    elif "?" in text and not (n.has_slots() or intent or DELIVERY_TALK.search(text)):
+    elif "?" in text and not (n.has_slots() or intent or n.asks_who or DELIVERY_TALK.search(text)):
         n.off_topic = True
     return n
 

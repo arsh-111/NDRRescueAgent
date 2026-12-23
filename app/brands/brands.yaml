@@ -1,0 +1,31 @@
+# Per-brand settings (G2). Any brand not listed, and any key a brand leaves out, uses `default`.
+#
+#   tone:             friendly | formal   (formal: "Dear <name>", calmer confirmations)
+#   languages:        languages the brand wants us to chat in; the first is the fallback when a customer
+#                     writes in one the brand hasn't enabled
+#   actions:          outcomes the agent may offer: reschedule, address_update, prepaid_switch, rto
+#   support_contact:  offered on refund asks and abuse closes; empty = the Dellivery ops desk (OPS_CONTACT)
+#
+# The ten pilot brands keep every language and action enabled: restricting them is a business decision
+# for each brand, not something to guess.
+
+default:
+  tone: friendly
+  languages: [en, hinglish, hi, ta]
+  actions: [reschedule, address_update, prepaid_switch, rto]
+  support_contact: ""
+
+brands:
+  Wakefit:
+    tone: formal
+  Lenskart Lite:
+    tone: formal
+  Bombay Shaving Co:
+    tone: formal
+
+  # Example of a restricted brand (not in the pilot data): English and Hindi only, no prepaid switch.
+  Example Brand:
+    tone: formal
+    languages: [en, hi]
+    actions: [reschedule, address_update, rto]
+    support_contact: care@example.com

@@ -29,6 +29,12 @@ T: dict[str, dict[str, str]] = {
         "hi": "नमस्ते {name}, Dellivery से, आपके {brand} ऑर्डर ({item}, ₹{amount} कैश ऑन डिलीवरी) के बारे में। नकद तैयार नहीं था इसलिए डिलीवरी नहीं हो पाई। आप ऑनलाइन भुगतान कर सकते हैं (हम पेमेंट लिंक भेजेंगे), या कोई और दिन (आज से 3 दिन तक, रविवार नहीं) और समय चुनें: सुबह, दोपहर या शाम। संदेश बंद करने के लिए STOP लिखें।",
         "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் ({item}, ₹{amount} கேஷ் ஆன் டெலிவரி) பற்றி Dellivery இலிருந்து. பணம் தயாராக இல்லாததால் டெலிவரி முடியவில்லை. ஆன்லைனில் செலுத்தலாம் (பேமெண்ட் லிங்க் அனுப்புவோம்), அல்லது வேறு நாள் (இன்று முதல் 3 நாட்களுக்குள், ஞாயிறு இல்லை) மற்றும் நேரம் தேர்வு செய்யுங்கள்: காலை, மதியம் அல்லது மாலை. செய்திகளை நிறுத்த STOP என அனுப்பவும்.",
     },
+    "greet_cod_later": {
+        "en": "Hi {name}, this is Dellivery about your {brand} order ({item}, ₹{amount} cash on delivery). Our courier couldn't complete it because the cash wasn't ready. Please pick another day (today to 3 days ahead, no Sundays) and time: morning, afternoon or evening. Reply STOP to opt out.",
+        "hinglish": "Namaste {name}, Dellivery se, aapke {brand} order ({item}, ₹{amount} cash on delivery) ke baare mein. Cash ready nahi tha isliye delivery nahi ho payi. Koi aur din (aaj se 3 din tak, Sunday nahi) aur time chun lijiye: subah, dopahar ya shaam. Messages band karne ke liye STOP likhein.",
+        "hi": "नमस्ते {name}, Dellivery से, आपके {brand} ऑर्डर ({item}, ₹{amount} कैश ऑन डिलीवरी) के बारे में। नकद तैयार नहीं था इसलिए डिलीवरी नहीं हो पाई। कृपया कोई और दिन (आज से 3 दिन तक, रविवार नहीं) और समय चुनें: सुबह, दोपहर या शाम। संदेश बंद करने के लिए STOP लिखें।",
+        "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் ({item}, ₹{amount} கேஷ் ஆன் டெலிவரி) பற்றி Dellivery இலிருந்து. பணம் தயாராக இல்லாததால் டெலிவரி முடியவில்லை. வேறு நாள் (இன்று முதல் 3 நாட்களுக்குள், ஞாயிறு இல்லை) மற்றும் நேரம் தேர்வு செய்யுங்கள்: காலை, மதியம் அல்லது மாலை. செய்திகளை நிறுத்த STOP என அனுப்பவும்.",
+    },
     "greet_refused": {
         "en": "Hi {name}, this is Dellivery about your {brand} order ({item}). Our courier noted it wasn't accepted at the door. Could you tell us what happened? If you'd still like it, we can deliver again (today to 3 days ahead, morning, afternoon or evening){prepaid_option}; if not, we'll return it to {brand}. Reply STOP to opt out.",
         "hinglish": "Namaste {name}, Dellivery se, aapke {brand} order ({item}) ke baare mein. Courier ke hisaab se order door par accept nahi hua. Kya hua tha, bata sakte hain? Agar abhi bhi chahiye toh hum dobara deliver kar sakte hain (aaj se 3 din tak, subah, dopahar ya shaam){prepaid_option}; nahi toh hum ise {brand} ko wapas bhej denge. Messages band karne ke liye STOP likhein.",
@@ -203,6 +209,12 @@ T: dict[str, dict[str, str]] = {
         "hi": "यह मैं इस चैट पर नहीं दे सकता; कीमत ऑर्डर जैसी ही रहेगी। मैं यह कर सकता हूँ: आपके समय पर दोबारा डिलीवरी, या अगर नहीं चाहिए तो पार्सल {brand} को वापस। आप क्या चाहेंगे? कीमत के सवाल के लिए हमारे हेल्प डेस्क से {contact} पर संपर्क करें।",
         "ta": "இதை இந்த சாட்டில் வழங்க முடியாது; விலை ஆர்டரில் உள்ளபடியே இருக்கும். நான் செய்யக்கூடியது: உங்களுக்கு வசதியான நேரத்தில் மீண்டும் டெலிவரி, அல்லது வேண்டாமெனில் பார்சலை {brand} க்கு திருப்பி அனுப்புதல். எது வேண்டும்? விலை பற்றி எங்கள் உதவி மையத்தை {contact} இல் தொடர்புகொள்ளுங்கள்.",
     },
+    "identity": {
+        "en": "This is Dellivery, the courier delivering your {brand} order.",
+        "hinglish": "Hum Dellivery se hain, aapka {brand} order deliver kar rahe hain.",
+        "hi": "हम Dellivery से हैं, आपका {brand} ऑर्डर डिलीवर कर रहे हैं।",
+        "ta": "நாங்கள் Dellivery, உங்கள் {brand} ஆர்டரை டெலிவரி செய்கிறோம்.",
+    },
     "not_understood": {
         "en": "Sorry, I didn't catch that.",
         "hinglish": "Maaf kijiye, main samjha nahi.",
@@ -346,8 +358,22 @@ def slot_label(slot: str, lang: str) -> str:
     return SLOT_LABEL[slot][lang]
 
 
-def render(key: str, lang: str, **values: str) -> str:
-    return T[key][lang].format(**values)
+# Formal brands (brands.yaml `tone: formal`): a respectful salutation and calmer confirmations. Applied to the
+# greeting and the "done" messages, where tone shows most; everything else is already neutral.
+FORMAL: dict[str, list[tuple[str, str]]] = {
+    "en": [("Hi {name},", "Dear {name},"), ("Done!", "This is confirmed."), ("Thank you!", "Thank you.")],
+    "hinglish": [("Namaste {name},", "Namaste {name} ji,"), ("Ho gaya!", "Yeh confirm ho gaya hai.")],
+    "hi": [("नमस्ते {name},", "नमस्ते {name} जी,"), ("हो गया!", "यह पक्का हो गया है।")],
+    "ta": [("வணக்கம் {name},", "அன்புள்ள {name},"), ("முடிந்தது!", "இது உறுதி செய்யப்பட்டது.")],
+}
+
+
+def render(key: str, lang: str, tone: str = "friendly", **values: str) -> str:
+    text = T[key][lang]
+    if tone == "formal":
+        for plain, formal in FORMAL[lang]:
+            text = text.replace(plain, formal)
+    return text.format(**values)
 
 
 def missing_fields(fields: list[str], lang: str) -> str:

@@ -360,6 +360,56 @@ SCENARIOS = [
         only(),
     ),
     Scenario(
+        "not_ordered_insisting_is_rto_hinglish",
+        [ev(REF, remark="Customer says not ordered")],
+        [
+            (0, "maine order nahi kiya", has("wapas")),
+            (0, "nahi kiya bola na", has("wapas")),
+        ],
+        only("rto"),
+    ),
+    Scenario(
+        "not_ordered_insisting_is_rto_en",
+        [ev(REF, lang="en", remark="Customer says not ordered")],
+        [
+            (0, "I never ordered this", has("return")),
+            (0, "No, I really didn't order anything", all_of(has("returned"), lacks("catch"))),
+        ],
+        only("rto"),
+    ),
+    Scenario(
+        "who_is_this_gets_an_answer",
+        [ev(lang="en")],
+        [(0, "hi who is this?", all_of(has("Dellivery"), lacks("only help"), has("which day")))],
+        only(),
+    ),
+    Scenario(
+        "far_future_request_explains_the_window",
+        [ev("FUTURE_DELIVERY_REQUESTED", lang="en")],
+        [(0, "after new year please", has("up to 3 days"))],
+        only(),
+    ),
+    Scenario(
+        "formal_brand_greets_and_confirms_formally",
+        [ev(lang="en", brand="Wakefit")],
+        [
+            (0, "tomorrow evening", has("correct")),
+            (0, "yes", all_of(has("This is confirmed"), lacks("Done!"))),
+        ],
+        rescheduled(1, "evening"),
+        greet=has("Dear Kavya"),
+    ),
+    Scenario(
+        "restricted_brand_language_and_no_prepaid",
+        [ev(COD, lang="en", brand="Example Brand")],
+        [
+            (0, "நாளை மாலை", all_of(lang("en"), has("correct"))),  # Tamil not enabled: reply in English
+            (0, "can I pay online with UPI instead?", lacks("payment link")),
+        ],
+        only(),
+        greet=lacks("online"),
+    ),
+    Scenario(
         "delivery_question_is_not_off_topic",
         [ev(lang="en")],
         [
