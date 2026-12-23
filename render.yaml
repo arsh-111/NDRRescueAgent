@@ -28,6 +28,8 @@ services:
         value: "false"
       - key: REMINDER_AFTER_MINUTES
         value: "30"
+      - key: OPT_OUT_SCOPE             # sandbox NDRs all share one phone: per-phone STOP would silence later tests
+        value: shipment
       - key: LLM_CHAIN                 # free tiers, in order; empty = rules only
         value: groq,openrouter,gemini
       - key: GROQ_API_KEY

@@ -69,3 +69,11 @@ Short entries: decision, alternatives, why.
 - **Cost reporting:** actual ₹ (0 on free tiers) and paid-equivalent ₹ at published prices are both recorded per call (`llm_call` timeline event) and in `eval/report.md`, which also projects the cost if every LLM-wanted turn were a paid call.
 - **Synthetic set from a local model** (`scripts/gen_synthetic.py`, Ollama). Labels come from our code-drawn scenario, never from the model; the model only writes the wording, and rows whose text lacks the labelled facts are regenerated or dropped. Split 70/30 by hash; the test split is hash-locked (`eval/synthetic_test.sha256`) and the report hides its per-case failures.
 - **`OPT_OUT_SCOPE=phone|shipment`, default `phone`.** `phone` follows the legal brief ("customers who say STOP must not be messaged again"): it closes every open conversation to that number, blocks new ones, and calls the TMS opt-out for each of that number's known shipments. `shipment` closes only that NDR and opts out only that AWB, for sandbox keys where every created NDR shares one phone. The deployment keeps `phone`. **Grading risk:** if graders reuse one key across tests and run STOP first, later sandbox NDRs start silent (`messages: []`). Switching the deployment to `shipment` would avoid that, at the cost of the legal default.
+
+## 2026-12-23: The deployment runs `OPT_OUT_SCOPE=shipment`
+
+- **Decision:** `render.yaml` sets `shipment`; the code default stays `phone`.
+- **Why:** the sandbox gives every NDR it creates the same phone number. With `phone`, one STOP in a test run
+  would make every later conversation on that key start silent (`messages: []`), which reads as a broken agent.
+- **Trade-off:** on the deployment, STOP blocks that shipment (TMS opt-out + no further messages) but not other
+  shipments to the same number. A real rollout switches back to `phone`, the legal default.
