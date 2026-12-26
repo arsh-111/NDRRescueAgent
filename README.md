@@ -55,22 +55,25 @@ flowchart LR
   kept per API key. Keys are logged only as hashes.
 
 What the TMS actually does, found by probing: [docs/tms-api.md](docs/tms-api.md). Components, the message
-path and the write-back algorithm in detail: [docs/architecture.md](docs/architecture.md).
+path and the write-back algorithm in detail: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What's in it
 
-| Requirement | Where |
-|---|---|
-| M1 Discovery | [docs/discovery.md](docs/discovery.md) |
-| M2 TMS client: retries with jittered backoff, `Retry-After`, rate limit, pagination | [app/tms/client.py](app/tms/client.py), [app/tms/ratelimit.py](app/tms/ratelimit.py) |
-| M3 Conversation agent: flow per reason, 4 languages, slots, pincode check, confirm-back, one reminder | [app/agent/](app/agent/) |
-| M4 Idempotent write-back + per-shipment timeline | [app/writeback/outbox.py](app/writeback/outbox.py), [app/timeline/service.py](app/timeline/service.py) |
-| M5 Ops console: live list, filters, takeover, metrics | [app/console/](app/console/), [web/src/Console.tsx](web/src/Console.tsx) |
-| M6 PII masking (prompts + logs), promise guard, STOP opt-out | [app/agent/guards.py](app/agent/guards.py) |
-| G1 Eval harness + ₹ per rescued shipment | [eval/run_eval.py](eval/run_eval.py) → [eval/report.md](eval/report.md) |
-| G2 Per-brand config: tone, languages, allowed actions, support contact | [app/brands/brands.yaml](app/brands/brands.yaml) |
-| Bonus: pincode serviceability, Hindi/Tamil script replies | `GET /v1/pincodes/{p}` before an address write; replies in the customer's script |
-| Bonus: outbound voice call | [app/voice/](app/voice/): Twilio call when the customer is still silent after the reminder (and a "Call customer" button in the console). Speech or keypad answers go through the same agent, read-back and write-back. Tested with Twilio mocked; the live call is blocked on a Twilio trial account (see the note under Deploy) |
+Status: **Done** = implemented and covered by `make test`; **Live** = also run against the TMS sandbox and the
+Render deployment; **Not live** = implemented and tested with mocks, not working in production.
+
+| Requirement | Status | Where |
+|---|---|---|
+| M1 Discovery | Done | [docs/discovery.md](docs/discovery.md) |
+| M2 TMS client: retries with jittered backoff, `Retry-After`, rate limit, pagination | Done, Live | [app/tms/client.py](app/tms/client.py), [app/tms/ratelimit.py](app/tms/ratelimit.py) |
+| M3 Conversation agent: flow per reason, 4 languages, slots, pincode check, confirm-back, one reminder | Done, Live | [app/agent/](app/agent/) |
+| M4 Idempotent write-back + per-shipment timeline | Done, Live (lost-response cases tested with fault injection; not seen on the sandbox) | [app/writeback/outbox.py](app/writeback/outbox.py), [app/timeline/service.py](app/timeline/service.py) |
+| M5 Ops console: live list, filters, takeover, metrics | Done, Live | [app/console/](app/console/), [web/src/Console.tsx](web/src/Console.tsx) |
+| M6 PII masking (prompts + logs), promise guard, STOP opt-out | Done (masking is pattern-based; limits in [ARCHITECTURE.md](ARCHITECTURE.md) section 9) | [app/agent/guards.py](app/agent/guards.py) |
+| G1 Eval harness + ₹ per rescued shipment | Done | [eval/run_eval.py](eval/run_eval.py) → [eval/report.md](eval/report.md) |
+| G2 Per-brand config: tone, languages, allowed actions, support contact | Done | [app/brands/brands.yaml](app/brands/brands.yaml) |
+| Bonus: pincode serviceability, Hindi/Tamil script replies | Done, Live | `GET /v1/pincodes/{p}` before an address write; replies in the customer's script |
+| Bonus: outbound voice call | Not live | [app/voice/](app/voice/): Twilio call when the customer is still silent after the reminder (and a "Call customer" button in the console). Speech or keypad answers go through the same agent, read-back and write-back. Tested with Twilio mocked; the live call is blocked on a Twilio trial account (see the note under Deploy) |
 
 ## Setup
 
@@ -95,6 +98,17 @@ CONSOLE_TOKEN=dev-console FAKE_TMS_ENABLED=true EVAL_HOOKS_ENABLED=true uv run p
 KEY=$(curl -s -X POST localhost:8000/fake-tms/_debug/tenants -H 'content-type: application/json' -d '{}' | jq -r .api_key)
 # seeded AWBs DEMO000000..DEMO000019; start them through the eval hooks below, then open /console#token=dev-console
 ```
+
+## Test logins
+
+| Where | Login |
+|---|---|
+| Live ops console, [/console](https://ndr-rescue-agent.onrender.com/console) | None. The deployment sets `CONSOLE_AUTH=false` because it holds sandbox data only |
+| Local ops console | Open `/console#token=<CONSOLE_TOKEN>`; the local demo above uses `dev-console` |
+| Customer chat, `/chat/<conversation_id>` | None. The conversation id comes from the eval start endpoint or the console |
+| Eval hooks / TMS | Your own TMS sandbox key in the request body (create one with `POST /v1/sandbox/tenants`). On the deployment, a key from `POST /fake-tms/_debug/tenants` (`sk_fake_…`) uses the in-memory fake TMS with seeded AWBs `DEMO000000`–`DEMO000019` |
+
+No real credentials are needed or stored in the repo; [.env.example](.env.example) lists every variable.
 
 ## Environment variables
 
@@ -162,7 +176,17 @@ India) are also locked behind an upgrade. The call flow is covered by `tests/tes
 To go live: upgrade the Twilio account, allow India under Geo permissions, set the `TWILIO_*` keys and
 `VOICE_TEST_TO`, then press **Call customer** in the console.
 
+## AI usage log
+
+| What | Tool | How it was checked |
+|---|---|---|
+| Code, tests and docs | Claude Code (Claude Opus 5.5), guided by [CLAUDE.md](CLAUDE.md) as the standing spec. All 33 commits so far carry a `Co-Authored-By: Claude` line | `make test`, `make lint`, `make eval`, and runs against the sandbox and the deployment before each push |
+| TMS behaviour | Claude Code probed the sandbox (rate-limited) and wrote down what it found | Findings recorded in [docs/tms-api.md](docs/tms-api.md); `tests/test_live_sandbox.py` (opt-in) |
+| Web UI redesign | Claude Code with the frontend-design skill | Checked in the browser on the live deployment |
+| Design choices | Proposed with Claude Code, decided by the author | Logged in [docs/decisions.md](docs/decisions.md) |
+| Runtime LLM (in the product) | Free-tier chain `groq → openrouter → gemini`, used only to extract fields when the rules are unsure; never writes replies | Masked prompts (`test_no_raw_pii_reaches_any_provider`); tokens and ₹ per call logged to the timeline and summed in [eval/report.md](eval/report.md) |
+
 ## Docs
 
-[discovery](docs/discovery.md) · [architecture](docs/architecture.md) · [TMS API as probed](docs/tms-api.md) · [data notes](docs/data-notes.md) ·
-[decisions](docs/decisions.md) · [runbook](docs/runbook.md) · [walkthrough prep](docs/walkthrough.md)
+[discovery](docs/discovery.md) · [architecture](ARCHITECTURE.md) · [TMS API as probed](docs/tms-api.md) · [data notes](docs/data-notes.md) ·
+[decisions](docs/decisions.md) · [runbook](docs/runbook.md) · [walkthrough prep](docs/walkthrough.md) · [understanding + demo script](docs/demo.md)

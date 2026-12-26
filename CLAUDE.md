@@ -74,7 +74,7 @@ data/                     # downloaded pilot pack (gitignored if large; script t
 docs/
   discovery.md            # M1, max 2 pages
   tms-api.md              # what the TMS ACTUALLY does, discovered by probing
-  architecture.md
+  (architecture moved to ../ARCHITECTURE.md)
   decisions.md            # short ADR log: decision, alternatives, why
   runbook.md              # deploy, env vars, how to run eval hooks
 tests/
