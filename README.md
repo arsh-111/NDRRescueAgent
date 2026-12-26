@@ -47,7 +47,7 @@ flowchart LR
   turns. The LLM runs only when the rules are unsure, and it only ever sees PII-masked text. Replies come from
   templates, so the LLM never writes anything the customer reads.
 - **Write-back goes through an outbox.** Each confirmed outcome becomes one row with
-  `sha256(tenant | awb | episode | action)` as its idempotency key. The worker reads the shipment first, skips the
+  `sha256(tenant | awb | episode | action)` as its idempotency key. The outbox reads the shipment first, skips the
   write if the change is already there, sends the TMS `Idempotency-Key`, and after a lost response re-reads the
   shipment (looking for a tag in the TMS timeline) instead of retrying blindly. It also blocks RTO over an applied
   re-attempt, which the TMS itself doesn't block.
