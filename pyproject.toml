@@ -51,6 +51,7 @@ select = ["E", "F", "I", "B", "UP", "ASYNC", "SIM"]
 "app/voice/routes.py" = ["E501"]  # spoken prompts in 4 languages
 "tests/*" = ["E501"]
 "scripts/gen_synthetic.py" = ["E501"]  # phrase pools in 4 languages
+"scripts/demo_seed.py" = ["E501"]  # demo lines in 4 languages
 "eval/run_eval.py" = ["E501"]  # markdown report rows
 
 [tool.ruff.lint.flake8-bugbear]
